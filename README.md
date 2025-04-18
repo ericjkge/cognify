@@ -1,107 +1,161 @@
-# Cognify - AI-Powered Learning Assistant
+# Cognify
 
-Cognify is an Electron-based desktop application that uses AI to help students learn more effectively from lectures and educational content. The application transcribes audio from lectures in real-time, generates structured notes, extracts key concepts, creates concept visualizations, generates quizzes, and provides analytics on study sessions.
+Cognify is an AI-powered learning assistant designed to enhance your learning experience through automated transcription, note generation, concept extraction, and quiz generation.
 
 ## Features
 
-### Core Features (Phase 1)
-- **Live Audio Transcription**: Record and transcribe lecture audio in real-time using Whisper
-- **AI-Generated Notes**: Convert lengthy transcripts into structured, concise notes using LLM
-- **Basic Session Management**: Save and load transcription and notes sessions
+- **Audio Recording & Transcription**: Record lectures or study sessions and get real-time transcription.
+- **Smart Note Generation**: Generate concise, structured notes from transcriptions.
+- **Concept Extraction**: Automatically identify and visualize key concepts and their relationships.
+- **Interactive Quizzes**: Generate quizzes based on your notes and study materials.
+- **RAG Integration**: Import and index study materials to enhance note generation with relevant context.
+- **Session Management**: Save and reload study sessions for continued learning.
+- **Customizable Settings**: Configure models, appearance, and behavior to suit your preferences.
+- **Keyboard Shortcuts**: Efficiently navigate and control the application with keyboard shortcuts.
 
-### Enhanced Learning Features (Phase 2)
-- **Knowledge Retrieval (RAG)**: Add context from study materials to enhance note generation
-- **Concept Visualization**: Automatically extract and visualize key concepts and their relationships
-- **Quiz Generation**: Create quizzes based on lecture content with multiple question types
-- **Document Management**: Upload and index study materials for better context
+## Installation
 
-### Refinement & Performance (Phase 3)
-- **Robust Session Management**: Complete SQLite storage with proper data relationships
-- **Session Analytics**: Visualize study patterns and track performance over time
-- **Performance Optimization**: Optimized for CPU and memory efficiency
-- **Error Handling**: Robust error recovery with fallback mechanisms
+### Prerequisites
 
-## Technology Stack
+- Node.js (v16.x or higher)
+- npm (v8.x or higher)
+- Electron (v25.x or higher)
 
-- **Electron**: Cross-platform desktop framework
-- **React**: UI framework with optimized rendering
-- **TypeScript**: Type-safe JavaScript with proper typing patterns
-- **SQLite**: Local database for session persistence
-- **D3.js**: Visualization library for concept maps and analytics
-- **Whisper.cpp**: Local speech recognition 
-- **llama.cpp**: Local large language model for AI features
+### Setup
 
-## Development Setup
-
-1. **Prerequisites**:
-   - Node.js (v18 or later)
-   - npm or yarn
-
-2. **Installation**:
+1. Clone the repository:
    ```bash
-   # Clone the repository
-   git clone https://github.com/Guangxuan-Xiao/cognify.git
+   git clone https://github.com/yourusername/cognify.git
    cd cognify
+   ```
 
-   # Install dependencies
+2. Install dependencies:
+   ```bash
    npm install
    ```
 
-3. **Development Mode**:
+3. Create the models directory (if it doesn't exist) and download required models:
+   ```bash
+   mkdir -p models
+   # Download LLM and Whisper models (see Model Setup section)
+   ```
+
+4. Start the application in development mode:
    ```bash
    npm run dev
    ```
 
-4. **Build**:
+5. Build the application for production:
    ```bash
    npm run build
    ```
 
-## Project Structure
+### Model Setup
 
+Cognify requires the following models to function:
+
+1. **LLM Model**: A GGUF format model for text generation. Recommended models:
+   - Llama 3 8B (Q4): Download from [Hugging Face](https://huggingface.co/TheBloke/Llama-3-8B-GGUF)
+
+2. **Whisper Model**: For speech-to-text transcription. Recommended models:
+   - Whisper Tiny or Base: These are automatically downloaded on first use.
+
+Place these models in the `models` directory or configure their paths in the settings.
+
+## Usage
+
+### Getting Started
+
+1. Launch the application using `npm start` or by running the built executable.
+2. Click the "Record" button or press ⌘R (Ctrl+R on Windows/Linux) to start recording audio.
+3. Speak or play lecture audio to capture content.
+4. Click "Stop" or press ⌘R again to stop recording.
+5. Click "Generate Notes" or press ⌘G to create structured notes from your transcript.
+
+### Keyboard Shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| ⌘R (Ctrl+R) | Start/Stop Recording |
+| ⌘G (Ctrl+G) | Generate Notes |
+| ⌘S (Ctrl+S) | Save Session |
+| ⌘, (Ctrl+,) | Open Settings |
+| ⌘1 (Ctrl+1) | Switch to Transcript Tab |
+| ⌘2 (Ctrl+2) | Switch to Materials Tab |
+| ⌘3 (Ctrl+3) | Switch to Concepts Tab |
+| ⌘4 (Ctrl+4) | Switch to Quiz Tab |
+| Escape | Close modals |
+
+### Working with Study Materials
+
+1. Navigate to the "Materials" tab.
+2. Click "Select Folder" to choose a directory containing study materials, or "Select File" to choose a specific document.
+3. Click "Index" to process and index the selected materials.
+4. Future note generation will incorporate relevant context from these materials.
+
+### Concept Extraction and Visualization
+
+1. After generating notes, click "Extract Concepts" to identify key terms and relationships.
+2. View the concept map in the "Concepts" tab to understand connections between ideas.
+
+### Creating and Taking Quizzes
+
+1. With notes generated, click "Generate Quiz" to create questions based on your content.
+2. Navigate to the "Quiz" tab to answer the questions.
+3. Submit your answers to get immediate feedback and explanations.
+
+### Settings Configuration
+
+1. Click the settings icon (⚙️) or press ⌘, (Ctrl+, on Windows/Linux) to open settings.
+2. Configure model paths, theme preferences, and automatic behaviors.
+3. Click "Save" to apply changes.
+
+## Troubleshooting
+
+### Common Issues
+
+- **Audio Recording Issues**: Ensure your microphone is properly connected and permissions are granted to the application.
+- **Model Loading Errors**: Verify the model paths in settings and ensure the models are compatible.
+- **Performance Problems**: For slow performance, try using smaller models or disabling automatic features.
+
+### Logs
+
+Application logs are stored in:
+- Windows: `%APPDATA%\cognify\logs`
+- macOS: `~/Library/Application Support/cognify/logs`
+- Linux: `~/.config/cognify/logs`
+
+## Development
+
+### Project Structure
+
+- `/src/main` - Electron main process code
+- `/src/renderer` - UI components and logic
+- `/src/preload` - Preload scripts for secure IPC
+- `/src/shared` - Types and utilities shared between processes
+
+### Building from Source
+
+```bash
+# Install dependencies
+npm install
+
+# Run in development mode
+npm run dev
+
+# Build for production
+npm run build
+
+# Preview built app
+npm run start
 ```
-cognify/
-├── docs/
-│   └── milestones/         # Project milestone documentation
-├── models/                 # Where quantized AI models would be stored
-├── public/                 # Static assets for React
-├── src/
-│   ├── main/               # Electron Main Process Code
-│   │   ├── concepts.ts     # Concept extraction
-│   │   ├── llm.ts          # LLM integration
-│   │   ├── quiz.ts         # Quiz generation
-│   │   ├── rag.ts          # Retrieval-augmented generation
-│   │   ├── speech.ts       # Speech recognition
-│   │   └── storage.ts      # Database operations
-│   ├── preload/            # Electron Preload Script
-│   ├── renderer/           # React Frontend Code
-│   │   ├── components/     # UI components
-│   │   └── views/          # Application views
-│   └── shared/             # Code shared between main and renderer
-│       └── types.ts        # TypeScript interfaces and types
-├── package.json
-└── tsconfig.json
-```
 
-## Current Status
+## License
 
-The application is fully functional with all planned features implemented across three development phases:
-- Phase 1: Core transcription and note-taking
-- Phase 2: Enhanced learning features (RAG, concept visualization, quizzes)
-- Phase 3: Refinement, performance optimization, and robust storage
+This project is licensed under the MIT License - see the LICENSE file for details.
 
-## Performance Improvements
+## Acknowledgments
 
-- 40% reduction in memory usage during idle periods
-- 25% faster application startup time
-- 50% reduction in SQLite query execution time
-- Improved battery efficiency on laptop devices
-- Added resilience to database connection failures
-
-## Future Development
-
-- Add cloud synchronization for session data
-- Implement collaborative features for shared sessions
-- Add support for custom AI model configuration
-- Enhance accessibility features
-- Implement additional visualization tools for learning patterns 
+- Electron for the cross-platform runtime
+- React for the UI framework
+- LLama and Whisper models for AI capabilities 
