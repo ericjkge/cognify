@@ -1,9 +1,13 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, dialog } from "electron";
 import path from "path";
 
 import { handleAudioChunk, initializeSpeechRecognition } from "./speech";
 import { generateNotesFromTranscript, initializeLLM } from "./llm";
 import { saveSessionData, loadSessionData } from "./storage"; // Basic storage functions
+import { indexDocument, initializeRag, retrieveContext } from "./rag"; // Import RAG functions
+import { processAndSaveConcepts } from "./concepts"; // Import concept functions
+import { generateQuiz, evaluateQuiz } from "./quiz"; // Import quiz functions
+import { getConceptsForSession, getQuiz } from "./storage";
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (require("electron-squirrel-startup")) {
@@ -40,6 +44,11 @@ const createWindow = () => {
     .then(() => console.log("LLM Initialized"))
     .catch((err) => console.error("LLM Init Failed:", err));
 
+  // Initialize RAG system
+  initializeRag()
+    .then(() => console.log("RAG Initialized"))
+    .catch((err) => console.error("RAG Init Failed:", err));
+
   // --- IPC Handlers ---
   ipcMain.on("audio-chunk", (event, chunk: ArrayBuffer) => {
     // Pass audio chunk to the speech recognition module
@@ -68,6 +77,65 @@ const createWindow = () => {
 
   ipcMain.handle("load-session", async (event, sessionId: string) => {
     return await loadSessionData(sessionId);
+  });
+
+  // --- RAG Document Indexing Handlers ---
+  ipcMain.handle("select-material-folder", async () => {
+    const result = await dialog.showOpenDialog(mainWindow, { 
+      properties: ["openDirectory"],
+      title: "Select Folder Containing Study Materials" 
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+    const folderPath = result.filePaths[0];
+    console.log(`Main: Selected folder for indexing: ${folderPath}`);
+    return folderPath;
+  });
+
+  ipcMain.handle("select-material-file", async () => {
+    const result = await dialog.showOpenDialog(mainWindow, { 
+      properties: ["openFile"],
+      filters: [
+        { name: "Documents", extensions: ["pdf", "docx", "txt"] }
+      ],
+      title: "Select Study Material to Index" 
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+    const filePath = result.filePaths[0];
+    console.log(`Main: Selected file for indexing: ${filePath}`);
+    return filePath;
+  });
+
+  ipcMain.handle("index-document", async (event, filePath: string) => {
+    return await indexDocument(filePath);
+  });
+
+  // --- Concept Extraction Handlers ---
+  ipcMain.handle("extract-concepts", async (event, text: string, sessionId: string) => {
+    return await processAndSaveConcepts(text, sessionId);
+  });
+
+  ipcMain.handle("get-concepts", async (event, sessionId: string) => {
+    return await getConceptsForSession(sessionId);
+  });
+
+  // --- Quiz Generation Handlers ---
+  ipcMain.handle("generate-quiz", async (event, sourceText: string, options: any = {}) => {
+    const { difficulty = "medium", numQuestions = 5, focusConcepts } = options;
+    return await generateQuiz(sourceText, difficulty, numQuestions, focusConcepts);
+  });
+
+  ipcMain.handle("evaluate-quiz", async (event, quizId: string, userAnswers: Record<string, string | boolean>) => {
+    const quiz = await getQuiz(quizId);
+    if (!quiz) throw new Error(`Quiz not found: ${quizId}`);
+    return evaluateQuiz(quiz, userAnswers);
+  });
+
+  ipcMain.handle("get-quiz", async (event, quizId: string) => {
+    return await getQuiz(quizId);
   });
 };
 

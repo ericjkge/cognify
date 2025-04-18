@@ -1,26 +1,57 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './styles/App.css'; // Basic styling
+import MaterialsManager from './components/MaterialsManager';
+import ConceptMap from './components/ConceptMap';
+import QuizView from './components/QuizView';
+import { Concept, Quiz } from '../shared/types';
 
 // Define the API shape based on preload script
 declare global {
   interface Window {
     api: {
+      // Basic Audio/Transcript Functions
       sendAudioChunk: (chunk: ArrayBuffer) => void;
       generateNotes: (fullTranscript: string) => Promise<string>;
       saveSession: (sessionData: any) => Promise<boolean>;
       loadSession: (sessionId: string) => Promise<any>;
-      onTranscriptUpdate: (callback: (transcriptSegment: string) => void) => () => void; // Returns cleanup function
+      onTranscriptUpdate: (callback: (transcriptSegment: string) => void) => () => void;
+      removeAllTranscriptListeners: () => void;
+      
+      // RAG Document Functions
+      selectMaterialFolder: () => Promise<string | null>;
+      selectMaterialFile: () => Promise<string | null>;
+      indexDocument: (filePath: string) => Promise<number>;
+      
+      // Concept Functions
+      extractConcepts: (text: string, sessionId: string) => Promise<any[]>;
+      getConcepts: (sessionId: string) => Promise<any[]>;
+      
+      // Quiz Functions
+      generateQuiz: (sourceText: string, options?: any) => Promise<any>;
+      evaluateQuiz: (quizId: string, userAnswers: Record<string, string | boolean>) => Promise<any>;
+      getQuiz: (quizId: string) => Promise<any>;
     };
   }
 }
 
+type TabName = 'transcript' | 'materials' | 'concepts' | 'quiz';
+
 function App() {
+  // Session state
+  const [sessionId, setSessionId] = useState<string>(`session_${Date.now()}`);
+
+  // Basic transcript and recording state
   const [isRecording, setIsRecording] = useState(false);
   const [transcript, setTranscript] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [status, setStatus] = useState<string>('Idle');
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+
+  // Enhanced features state
+  const [activeTab, setActiveTab] = useState<TabName>('transcript');
+  const [concepts, setConcepts] = useState<Concept[]>([]);
+  const [quiz, setQuiz] = useState<Quiz | null>(null);
 
   // --- Transcript Handling ---
   useEffect(() => {
@@ -67,9 +98,12 @@ function App() {
         stream.getTracks().forEach(track => track.stop()); // Stop microphone access
       };
 
-      mediaRecorderRef.current.start(1000); // Trigger dataavailable every 1 second (as per DDD)
+      mediaRecorderRef.current.start(1000); // Trigger dataavailable every 1 second
       setTranscript(''); // Reset transcript on new recording
       setNotes(''); // Reset notes
+      setConcepts([]); // Reset concepts
+      setQuiz(null); // Reset quiz
+      setSessionId(`session_${Date.now()}`); // New session ID
       setIsRecording(true);
       setStatus('Recording...');
     } catch (err) {
@@ -90,56 +124,161 @@ function App() {
 
   // --- Note Generation ---
   const handleGenerateNotes = async () => {
-      if (!transcript) {
-          alert("No transcript available to generate notes from.");
-          return;
-      }
-      if (!window.api) {
-          alert("API not available.");
-          return;
-      }
+    if (!transcript) {
+      alert("No transcript available to generate notes from.");
+      return;
+    }
+    if (!window.api) {
+      alert("API not available.");
+      return;
+    }
 
-      setStatus('Generating Notes...');
-      try {
-          const generatedNotes = await window.api.generateNotes(transcript);
-          setNotes(generatedNotes);
-          setStatus('Notes Generated.');
-      } catch (error) {
-          console.error("Failed to generate notes:", error);
-          setStatus('Error generating notes.');
-          alert(`Failed to generate notes: ${error}`);
-      }
+    setStatus('Generating Notes...');
+    try {
+      const generatedNotes = await window.api.generateNotes(transcript);
+      setNotes(generatedNotes);
+      setStatus('Notes Generated.');
+      
+      // Auto-extract concepts when notes are generated
+      handleExtractConcepts();
+    } catch (error) {
+      console.error("Failed to generate notes:", error);
+      setStatus('Error generating notes.');
+      alert(`Failed to generate notes: ${error}`);
+    }
   };
 
-  // --- Session Handling (Basic Example) ---
-   const handleSaveSession = async () => {
-       if (!window.api) return;
-       setStatus('Saving...');
-       const success = await window.api.saveSession({ transcript, notes, /* other data */ });
-       setStatus(success ? 'Session Saved' : 'Save Failed');
-   }
+  // --- Session Handling ---
+  const handleSaveSession = async () => {
+    if (!window.api) return;
+    setStatus('Saving...');
+    const sessionData = { 
+      id: sessionId,
+      transcript, 
+      notes,
+      timestamp: Date.now()
+    };
+    const success = await window.api.saveSession(sessionData);
+    setStatus(success ? 'Session Saved' : 'Save Failed');
+  }
 
-   const handleLoadSession = async (sessionId = "default_session") => { // Example ID
-       if (!window.api) return;
-       setStatus('Loading...');
-       try {
-           const data = await window.api.loadSession(sessionId);
-           setTranscript(data.transcript || '');
-           setNotes(data.notes || '');
-           setStatus('Session Loaded');
-       } catch (error) {
-           setStatus('Load Failed');
-           console.error("Load error:", error);
-       }
-   }
+  const handleLoadSession = async (id = "default_session") => {
+    if (!window.api) return;
+    setStatus('Loading...');
+    try {
+      const data = await window.api.loadSession(id);
+      setSessionId(data.id || id);
+      setTranscript(data.transcript || '');
+      setNotes(data.notes || '');
+      setStatus('Session Loaded');
+      
+      // Load concepts for this session
+      loadConcepts(data.id || id);
+    } catch (error) {
+      setStatus('Load Failed');
+      console.error("Load error:", error);
+    }
+  }
 
+  // --- Enhanced Features Handlers ---
+  const handleExtractConcepts = async () => {
+    if (!transcript && !notes) {
+      alert("No content available for concept extraction.");
+      return;
+    }
+    
+    setStatus('Extracting concepts...');
+    try {
+      // Use notes if available, otherwise use transcript
+      const sourceText = notes || transcript;
+      const extractedConcepts = await window.api.extractConcepts(sourceText, sessionId);
+      setConcepts(extractedConcepts);
+      setStatus('Concepts extracted.');
+      
+      // Switch to concepts tab to show results
+      setActiveTab('concepts');
+    } catch (error) {
+      console.error("Failed to extract concepts:", error);
+      setStatus('Error extracting concepts.');
+    }
+  };
+
+  const loadConcepts = async (id: string) => {
+    try {
+      const conceptsData = await window.api.getConcepts(id);
+      setConcepts(conceptsData);
+    } catch (error) {
+      console.error("Failed to load concepts:", error);
+    }
+  };
+
+  const handleGenerateQuiz = async () => {
+    if (!notes && !transcript) {
+      alert("No content available for quiz generation.");
+      return;
+    }
+    
+    setStatus('Generating quiz...');
+    try {
+      // Use notes if available, otherwise use transcript
+      const sourceText = notes || transcript;
+      
+      // Extract concept terms for focus
+      const focusConcepts = concepts.length > 0 
+        ? concepts.slice(0, 3).map(c => c.term)  // Use top 3 concepts as focus
+        : undefined;
+        
+      const quizData = await window.api.generateQuiz(sourceText, {
+        difficulty: 'medium',
+        numQuestions: 5,
+        focusConcepts
+      });
+      
+      setQuiz(quizData);
+      setStatus('Quiz generated.');
+      
+      // Switch to quiz tab to show results
+      setActiveTab('quiz');
+    } catch (error) {
+      console.error("Failed to generate quiz:", error);
+      setStatus('Error generating quiz.');
+    }
+  };
+
+  // --- Tab Navigation ---
+  const renderTabContent = () => {
+    switch (activeTab) {
+      case 'transcript':
+        return (
+          <div className="Panels">
+            <div className="TranscriptPanel">
+              <h2>Live Transcript</h2>
+              <textarea value={transcript} readOnly rows={15} />
+            </div>
+            <div className="NotesPanel">
+              <h2>Generated Notes</h2>
+              <textarea value={notes} readOnly rows={15} placeholder="Notes will appear here..."/>
+            </div>
+          </div>
+        );
+      case 'materials':
+        return <MaterialsManager onMaterialsUpdated={() => setStatus('Materials updated')} />;
+      case 'concepts':
+        return <ConceptMap concepts={concepts} />;
+      case 'quiz':
+        return <QuizView quiz={quiz} onQuizComplete={(score) => setStatus(`Quiz completed with score: ${score}%`)} />;
+      default:
+        return null;
+    }
+  };
 
   return (
     <div className="App">
       <header className="App-header">
-        <h1>Cognify MVP</h1>
+        <h1>Cognify</h1>
         <p>Status: {status}</p>
       </header>
+      
       <div className="Controls">
         <button onClick={isRecording ? stopRecording : startRecording}>
           {isRecording ? 'Stop Recording' : 'Start Recording'}
@@ -147,19 +286,48 @@ function App() {
         <button onClick={handleGenerateNotes} disabled={isRecording || !transcript}>
           Generate Notes
         </button>
-         <button onClick={handleSaveSession} disabled={isRecording}>Save Session</button>
-         <button onClick={() => handleLoadSession()} disabled={isRecording}>Load Session</button>
+        <button onClick={handleSaveSession} disabled={isRecording}>Save Session</button>
+        <button onClick={() => handleLoadSession()} disabled={isRecording}>Load Session</button>
       </div>
-      <div className="Panels">
-        <div className="TranscriptPanel">
-          <h2>Live Transcript</h2>
-          <textarea value={transcript} readOnly rows={15} />
-        </div>
-        <div className="NotesPanel">
-          <h2>Generated Notes</h2>
-          <textarea value={notes} readOnly rows={15} placeholder="Notes will appear here..."/>
-          {/* Or use a Markdown renderer: <ReactMarkdown>{notes}</ReactMarkdown> */}
-        </div>
+      
+      <div className="Tabs">
+        <button 
+          className={activeTab === 'transcript' ? 'active' : ''} 
+          onClick={() => setActiveTab('transcript')}
+        >
+          Transcript & Notes
+        </button>
+        <button 
+          className={activeTab === 'materials' ? 'active' : ''} 
+          onClick={() => setActiveTab('materials')}
+        >
+          Study Materials
+        </button>
+        <button 
+          className={activeTab === 'concepts' ? 'active' : ''} 
+          onClick={() => setActiveTab('concepts')}
+        >
+          Concepts
+        </button>
+        <button 
+          className={activeTab === 'quiz' ? 'active' : ''} 
+          onClick={() => setActiveTab('quiz')}
+        >
+          Quiz
+        </button>
+      </div>
+      
+      <div className="TabContent">
+        {renderTabContent()}
+      </div>
+      
+      <div className="EnhancedControls">
+        <button onClick={handleExtractConcepts} disabled={isRecording || (!transcript && !notes)}>
+          Extract Concepts
+        </button>
+        <button onClick={handleGenerateQuiz} disabled={isRecording || (!transcript && !notes)}>
+          Generate Quiz
+        </button>
       </div>
     </div>
   );

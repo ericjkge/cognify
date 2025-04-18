@@ -3,6 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
 contextBridge.exposeInMainWorld('api', {
+  // --- Basic Audio/Transcript Functions ---
   // Renderer to Main (one-way)
   sendAudioChunk: (chunk: ArrayBuffer) => {
     ipcRenderer.send('audio-chunk', chunk);
@@ -31,6 +32,36 @@ contextBridge.exposeInMainWorld('api', {
   // Example removal function if needed elsewhere
   removeAllTranscriptListeners: () => {
       ipcRenderer.removeAllListeners('transcript-update');
+  },
+
+  // --- RAG Document Functions ---
+  selectMaterialFolder: (): Promise<string | null> => {
+    return ipcRenderer.invoke('select-material-folder');
+  },
+  selectMaterialFile: (): Promise<string | null> => {
+    return ipcRenderer.invoke('select-material-file');
+  },
+  indexDocument: (filePath: string): Promise<number> => {
+    return ipcRenderer.invoke('index-document', filePath);
+  },
+
+  // --- Concept Functions ---
+  extractConcepts: (text: string, sessionId: string): Promise<any[]> => {
+    return ipcRenderer.invoke('extract-concepts', text, sessionId);
+  },
+  getConcepts: (sessionId: string): Promise<any[]> => {
+    return ipcRenderer.invoke('get-concepts', sessionId);
+  },
+
+  // --- Quiz Functions ---
+  generateQuiz: (sourceText: string, options?: any): Promise<any> => {
+    return ipcRenderer.invoke('generate-quiz', sourceText, options);
+  },
+  evaluateQuiz: (quizId: string, userAnswers: Record<string, string | boolean>): Promise<any> => {
+    return ipcRenderer.invoke('evaluate-quiz', quizId, userAnswers);
+  },
+  getQuiz: (quizId: string): Promise<any> => {
+    return ipcRenderer.invoke('get-quiz', quizId);
   }
 });
 
