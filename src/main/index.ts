@@ -8,6 +8,7 @@ import { indexDocument, initializeRag, retrieveContext } from "./rag"; // Import
 import { processAndSaveConcepts } from "./concepts"; // Import concept functions
 import { generateQuiz, evaluateQuiz } from "./quiz"; // Import quiz functions
 import { getConceptsForSession, getQuiz } from "./storage";
+import { getSettings, saveSettings } from "./settings"; // Import settings functions
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (require("electron-squirrel-startup")) {
@@ -136,6 +137,37 @@ const createWindow = () => {
 
   ipcMain.handle("get-quiz", async (event, quizId: string) => {
     return await getQuiz(quizId);
+  });
+
+  // --- Settings Handlers ---
+  ipcMain.handle("get-settings", async () => {
+    return getSettings();
+  });
+
+  ipcMain.handle("save-settings", async (event, newSettings) => {
+    return saveSettings(newSettings);
+  });
+
+  ipcMain.handle("select-model-file", async (event, modelType) => {
+    const title = modelType === 'llm' 
+      ? 'Select LLM Model File' 
+      : 'Select Whisper Model File';
+    
+    const filters = modelType === 'llm'
+      ? [{ name: 'LLM Models', extensions: ['gguf', 'bin', 'model'] }]
+      : [{ name: 'Whisper Models', extensions: ['bin', 'model'] }];
+    
+    const result = await dialog.showOpenDialog(mainWindow, { 
+      properties: ["openFile"],
+      filters,
+      title
+    });
+    
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+    
+    return result.filePaths[0];
   });
 };
 

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import { AppSettings } from '../shared/types';
 
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
@@ -62,7 +63,18 @@ contextBridge.exposeInMainWorld('api', {
   },
   getQuiz: (quizId: string): Promise<any> => {
     return ipcRenderer.invoke('get-quiz', quizId);
-  }
+  },
+
+  // --- Settings Functions ---
+  getSettings: (): Promise<AppSettings> => {
+    return ipcRenderer.invoke('get-settings');
+  },
+  saveSettings: (newSettings: Partial<AppSettings>): Promise<AppSettings> => {
+    return ipcRenderer.invoke('save-settings', newSettings);
+  },
+  selectModelFile: (modelType: 'llm' | 'whisper'): Promise<string | null> => {
+    return ipcRenderer.invoke('select-model-file', modelType);
+  },
 });
 
 console.log('Preload script loaded.'); // Verify preload is running 
