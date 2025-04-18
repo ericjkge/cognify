@@ -7,6 +7,16 @@ export interface DocumentChunk {
     // Embedding is usually stored in the vector DB, not here directly
 }
 
+// Application Settings
+export interface AppSettings {
+    llmModelPath?: string;
+    whisperModelPath?: string;
+    materialsFolderPath?: string; // Default folder for RAG
+    theme?: 'light' | 'dark' | 'system';
+    autoGenerateNotes?: boolean;
+    autoExtractConcepts?: boolean;
+}
+
 // Concept Visualization Types
 export interface Concept {
     id: string; // e.g., term normalized "calculus"
