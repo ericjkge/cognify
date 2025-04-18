@@ -50,4 +50,78 @@ export interface QuizAttempt { // To store user results
     answers: Record<string, string | boolean>; // Map question ID to user answer
     score: number; // Percentage or points
     attemptedAt: string; // ISO timestamp
+}
+
+// Transcript type
+export interface Transcript {
+    id: string;
+    text: string;
+    segments?: { start: number; end: number; text: string }[]; // Time-aligned segments
+    metadata?: {
+        wordCount: number;
+        duration: number; // Duration in milliseconds
+        createdAt: string; // ISO timestamp
+    };
+}
+
+// Note type
+export interface Note {
+    id: string;
+    title?: string;
+    content: string;
+    metadata?: {
+        wordCount: number;
+        createdAt: string; // ISO timestamp
+        updatedAt: string; // ISO timestamp
+    };
+}
+
+// Session Management Types
+export interface Session {
+    id: string; // e.g., "session_1234567890" or UUID
+    name: string; // User-defined session name, e.g., "CS101 Lecture 5 - Algorithms"
+    startTime: number; // Unix timestamp (ms) when session recording started
+    endTime: number; // Unix timestamp (ms) when session recording ended (or last activity)
+    createdAt: number; // Unix timestamp (ms) when session was created in DB
+
+    // --- Linked Data ---
+    transcript?: Transcript;
+    notes?: Note;
+    concepts?: Concept[];
+    quizzes?: Quiz[];
+    quizAttempts?: QuizAttempt[];
+
+    // --- Metadata ---
+    metadata: {
+        totalAudioTimeMs?: number; // Calculated duration
+        wordCountTranscript?: number;
+        wordCountNotes?: number;
+        conceptCount?: number;
+        // Any other relevant metadata
+    };
+}
+
+// Analytics Types
+export interface SessionAnalyticsData {
+    sessionId: string;
+    totalDurationMinutes: number;
+    wordCountTranscript: number;
+    wordCountNotes: number;
+    notesCompressionRatio?: number; // notes W.C. / transcript W.C.
+    conceptCount: number;
+    quizCount: number;
+    averageQuizScore?: number; // Average over all attempts for this session
+    conceptDomainDistribution?: Record<string, number>; // e.g., {"math": 5, "physics": 3}
+    // Any additional analytics
+}
+
+export interface OverallAnalyticsData {
+    totalSessions: number;
+    totalStudyTimeMinutes: number;
+    totalConcepts: number;
+    totalQuizzes: number;
+    overallAverageScore?: number;
+    mostFrequentConcepts: { term: string; count: number }[];
+    mostFrequentDomains: { domain: string; count: number }[];
+    // Any additional overall analytics
 } 
