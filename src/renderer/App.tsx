@@ -3,7 +3,8 @@ import './styles/App.css'; // Basic styling
 import MaterialsManager from './components/MaterialsManager';
 import ConceptMap from './components/ConceptMap';
 import QuizView from './components/QuizView';
-import { Concept, Quiz } from '../shared/types';
+import SettingsView from './components/SettingsView';
+import { Concept, Quiz, AppSettings } from '../shared/types';
 
 // Define the API shape based on preload script
 declare global {
@@ -30,6 +31,11 @@ declare global {
       generateQuiz: (sourceText: string, options?: any) => Promise<any>;
       evaluateQuiz: (quizId: string, userAnswers: Record<string, string | boolean>) => Promise<any>;
       getQuiz: (quizId: string) => Promise<any>;
+      
+      // Settings Functions
+      getSettings: () => Promise<AppSettings>;
+      saveSettings: (newSettings: Partial<AppSettings>) => Promise<AppSettings>;
+      selectModelFile: (modelType: 'llm' | 'whisper') => Promise<string | null>;
     };
   }
 }
@@ -52,6 +58,99 @@ function App() {
   const [activeTab, setActiveTab] = useState<TabName>('transcript');
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [quiz, setQuiz] = useState<Quiz | null>(null);
+  
+  // Settings state
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>({});
+
+  // --- Load Settings ---
+  useEffect(() => {
+    const loadSettings = async () => {
+      try {
+        const appSettings = await window.api.getSettings();
+        setSettings(appSettings);
+        
+        // Apply theme
+        if (appSettings.theme) {
+          document.documentElement.setAttribute('data-theme', appSettings.theme);
+        }
+      } catch (error) {
+        console.error('Failed to load settings:', error);
+      }
+    };
+    
+    loadSettings();
+  }, []);
+
+  // --- Keyboard Shortcuts ---
+  const handleKeyDown = useCallback((event: KeyboardEvent) => {
+    // Use Cmd on macOS, Ctrl elsewhere for common shortcuts
+    const modifier = process.platform === 'darwin' ? event.metaKey : event.ctrlKey;
+    
+    // Don't trigger shortcuts if in an input field
+    if (
+      document.activeElement instanceof HTMLInputElement ||
+      document.activeElement instanceof HTMLTextAreaElement ||
+      document.activeElement instanceof HTMLSelectElement
+    ) {
+      return;
+    }
+
+    if (modifier && event.key === 'r') { // Cmd/Ctrl + R
+      event.preventDefault(); // Prevent browser refresh
+      if (!isRecording) {
+        console.log("Shortcut: Start Recording");
+        startRecording();
+      } else {
+        console.log("Shortcut: Stop Recording");
+        stopRecording();
+      }
+    } else if (modifier && event.key === 'g') { // Cmd/Ctrl + G
+      event.preventDefault();
+      if (!isRecording && transcript) {
+        console.log("Shortcut: Generate Notes");
+        handleGenerateNotes();
+      }
+    } else if (modifier && event.key === 's') { // Cmd/Ctrl + S
+      event.preventDefault();
+      console.log("Shortcut: Save Session");
+      handleSaveSession();
+    } else if (modifier && event.key === ',') { // Cmd/Ctrl + , (Common for settings)
+      event.preventDefault();
+      console.log("Shortcut: Open Settings");
+      setIsSettingsOpen(true);
+    } else if (event.key === 'Escape' && isSettingsOpen) {
+      // Close settings when Escape is pressed
+      setIsSettingsOpen(false);
+    }
+    
+    // Tab navigation shortcuts
+    if (modifier && !event.shiftKey) {
+      if (event.key === '1') {
+        event.preventDefault();
+        setActiveTab('transcript');
+      } else if (event.key === '2') {
+        event.preventDefault();
+        setActiveTab('materials');
+      } else if (event.key === '3') {
+        event.preventDefault();
+        setActiveTab('concepts');
+      } else if (event.key === '4') {
+        event.preventDefault();
+        setActiveTab('quiz');
+      }
+    }
+  }, [isRecording, transcript, isSettingsOpen]);
+
+  useEffect(() => {
+    window.addEventListener('keydown', handleKeyDown);
+    console.log("Keyboard shortcut listener added.");
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      console.log("Keyboard shortcut listener removed.");
+    };
+  }, [handleKeyDown]);
 
   // --- Transcript Handling ---
   useEffect(() => {
@@ -120,6 +219,16 @@ function App() {
       // Add a small delay to ensure last chunks are processed, or use a more robust sync mechanism
       setTimeout(() => setStatus('Idle - Ready to generate notes'), 1500);
     }
+    
+    // Auto-generate notes if enabled in settings
+    if (settings.autoGenerateNotes) {
+      // Add a small delay to ensure last chunks are processed
+      setTimeout(() => {
+        if (transcript) {
+          handleGenerateNotes();
+        }
+      }, 1500);
+    }
   };
 
   // --- Note Generation ---
@@ -145,6 +254,11 @@ function App() {
       console.error("Failed to generate notes:", error);
       setStatus('Error generating notes.');
       alert(`Failed to generate notes: ${error}`);
+    }
+    
+    // Auto-extract concepts if enabled in settings
+    if (settings.autoExtractConcepts) {
+      handleExtractConcepts();
     }
   };
 
@@ -272,63 +386,113 @@ function App() {
     }
   };
 
-  return (
-    <div className="App">
-      <header className="App-header">
-        <h1>Cognify</h1>
-        <p>Status: {status}</p>
+  // --- App Header/Navigation ---
+  const renderAppHeader = () => {
+    return (
+      <header className="app-header">
+        <div className="logo-section">
+          <h1>Cognify</h1>
+        </div>
+        
+        <nav className="main-nav">
+          <ul>
+            <li className={activeTab === 'transcript' ? 'active' : ''}>
+              <button onClick={() => setActiveTab('transcript')}>
+                <span className="nav-icon">📝</span>
+                <span className="nav-text">Transcript</span>
+                <span className="shortcut">⌘1</span>
+              </button>
+            </li>
+            <li className={activeTab === 'materials' ? 'active' : ''}>
+              <button onClick={() => setActiveTab('materials')}>
+                <span className="nav-icon">📚</span>
+                <span className="nav-text">Materials</span>
+                <span className="shortcut">⌘2</span>
+              </button>
+            </li>
+            <li className={activeTab === 'concepts' ? 'active' : ''}>
+              <button onClick={() => setActiveTab('concepts')}>
+                <span className="nav-icon">🧠</span>
+                <span className="nav-text">Concepts</span>
+                <span className="shortcut">⌘3</span>
+              </button>
+            </li>
+            <li className={activeTab === 'quiz' ? 'active' : ''}>
+              <button onClick={() => setActiveTab('quiz')}>
+                <span className="nav-icon">❓</span>
+                <span className="nav-text">Quiz</span>
+                <span className="shortcut">⌘4</span>
+              </button>
+            </li>
+          </ul>
+        </nav>
+        
+        <div className="header-controls">
+          <button 
+            className="settings-button" 
+            onClick={() => setIsSettingsOpen(true)}
+            title="Settings (⌘,)"
+          >
+            ⚙️
+          </button>
+        </div>
       </header>
+    );
+  };
+
+  return (
+    <div className="app">
+      {renderAppHeader()}
       
-      <div className="Controls">
-        <button onClick={isRecording ? stopRecording : startRecording}>
-          {isRecording ? 'Stop Recording' : 'Start Recording'}
-        </button>
-        <button onClick={handleGenerateNotes} disabled={isRecording || !transcript}>
-          Generate Notes
-        </button>
-        <button onClick={handleSaveSession} disabled={isRecording}>Save Session</button>
-        <button onClick={() => handleLoadSession()} disabled={isRecording}>Load Session</button>
-      </div>
-      
-      <div className="Tabs">
-        <button 
-          className={activeTab === 'transcript' ? 'active' : ''} 
-          onClick={() => setActiveTab('transcript')}
-        >
-          Transcript & Notes
-        </button>
-        <button 
-          className={activeTab === 'materials' ? 'active' : ''} 
-          onClick={() => setActiveTab('materials')}
-        >
-          Study Materials
-        </button>
-        <button 
-          className={activeTab === 'concepts' ? 'active' : ''} 
-          onClick={() => setActiveTab('concepts')}
-        >
-          Concepts
-        </button>
-        <button 
-          className={activeTab === 'quiz' ? 'active' : ''} 
-          onClick={() => setActiveTab('quiz')}
-        >
-          Quiz
-        </button>
-      </div>
-      
-      <div className="TabContent">
+      <main className="app-main">
+        <div className="status-bar">
+          <div className="session-info">Session: {sessionId}</div>
+          <div className="status-message">{status}</div>
+          <div className="controls">
+            {!isRecording ? (
+              <button 
+                className="record-button" 
+                onClick={startRecording}
+                title="Start Recording (⌘R)"
+              >
+                🎙️ Record
+              </button>
+            ) : (
+              <button 
+                className="stop-button" 
+                onClick={stopRecording}
+                title="Stop Recording (⌘R)"
+              >
+                ⏹️ Stop
+              </button>
+            )}
+            
+            <button 
+              className="save-button" 
+              onClick={handleSaveSession}
+              disabled={!transcript && !notes}
+              title="Save Session (⌘S)"
+            >
+              💾 Save
+            </button>
+            
+            <button 
+              className="notes-button" 
+              onClick={handleGenerateNotes}
+              disabled={isRecording || !transcript}
+              title="Generate Notes (⌘G)"
+            >
+              📝 Generate Notes
+            </button>
+          </div>
+        </div>
+        
         {renderTabContent()}
-      </div>
+      </main>
       
-      <div className="EnhancedControls">
-        <button onClick={handleExtractConcepts} disabled={isRecording || (!transcript && !notes)}>
-          Extract Concepts
-        </button>
-        <button onClick={handleGenerateQuiz} disabled={isRecording || (!transcript && !notes)}>
-          Generate Quiz
-        </button>
-      </div>
+      {isSettingsOpen && (
+        <SettingsView onClose={() => setIsSettingsOpen(false)} />
+      )}
     </div>
   );
 }
