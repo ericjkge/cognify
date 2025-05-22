@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog } from "electron";
 import path from "path";
 
-import { handleAudioChunk, initializeSpeechRecognition } from "./speech";
+import { initializeSpeechRecognition, stopSpeechRecognition } from "./speech";
 import { generateNotesFromTranscript, initializeLLM } from "./llm";
 import { saveSessionData, loadSessionData } from "./storage"; // Basic storage functions
 import { indexDocument, initializeRag, retrieveContext } from "./rag"; // Import RAG functions
@@ -9,6 +9,7 @@ import { processAndSaveConcepts } from "./concepts"; // Import concept functions
 import { generateQuiz, evaluateQuiz } from "./quiz"; // Import quiz functions
 import { getConceptsForSession, getQuiz } from "./storage";
 import { getSettings, saveSettings } from "./settings"; // Import settings functions
+import { setMainWindow } from './speech'; // Import setMainWindow function for transcript updates
 import prepareQuestion from "./question";
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -28,6 +29,8 @@ const createWindow = () => {
     },
   });
 
+  setMainWindow(mainWindow);
+
   // Load the index.html of the app.
   if (process.env.NODE_ENV === "development") {
     mainWindow.loadURL("http://localhost:5173/");
@@ -38,9 +41,10 @@ const createWindow = () => {
 
   // --- Initialize AI Models (Conceptual) ---
   // These would load models into memory - potentially time/resource intensive!
-  initializeSpeechRecognition()
-    .then(() => console.log("Whisper Initialized"))
-    .catch((err) => console.error("Whisper Init Failed:", err));
+
+  // initializeSpeechRecognition()
+  //   .then(() => console.log("Whisper Initialized"))
+  //   .catch((err) => console.error("Whisper Init Failed:", err));
 
   initializeLLM()
     .then(() => console.log("LLM Initialized"))
@@ -52,12 +56,21 @@ const createWindow = () => {
     .catch((err) => console.error("RAG Init Failed:", err));
 
   // --- IPC Handlers ---
-  ipcMain.on("audio-chunk", (event, chunk: ArrayBuffer) => {
-    // Pass audio chunk to the speech recognition module
-    handleAudioChunk(chunk, (transcriptSegment) => {
-      // Send incremental transcript back to renderer
-      mainWindow.webContents.send("transcript-update", transcriptSegment);
-    });
+
+  // ipcMain.on("audio-chunk", (event, chunk: ArrayBuffer) => {
+  //   // Pass audio chunk to the speech recognition module
+  //   handleAudioChunk(chunk, (transcriptSegment) => {
+  //     // Send incremental transcript back to renderer
+  //     mainWindow.webContents.send("transcript-update", transcriptSegment);
+  //   });
+  // });
+
+  ipcMain.on("start-whisper", () => {
+    initializeSpeechRecognition().catch(console.error);
+  });
+
+  ipcMain.on("stop-whisper", () => {
+    stopSpeechRecognition();
   });
 
   ipcMain.handle("generate-notes", async (event, fullTranscript: string) => {

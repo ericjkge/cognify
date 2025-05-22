@@ -6,10 +6,18 @@ import { AppSettings } from '../shared/types';
 contextBridge.exposeInMainWorld('api', {
   // --- Basic Audio/Transcript Functions ---
   // Renderer to Main (one-way)
-  sendAudioChunk: (chunk: ArrayBuffer) => {
-    ipcRenderer.send('audio-chunk', chunk);
-  },
+  
+  // sendAudioChunk: (chunk: ArrayBuffer) => {
+  //   ipcRenderer.send('audio-chunk', chunk);
+  // },
 
+  startWhisper: () => {
+    ipcRenderer.send('start-whisper');
+  },
+  
+  stopWhisper: () => {
+    ipcRenderer.send('stop-whisper');
+  },
   // Renderer to Main (two-way)
   generateNotes: (fullTranscript: string): Promise<string> => {
     return ipcRenderer.invoke('generate-notes', fullTranscript);
