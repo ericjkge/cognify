@@ -11,7 +11,10 @@ declare global {
   interface Window {
     api: {
       // Basic Audio/Transcript Functions
-      sendAudioChunk: (chunk: ArrayBuffer) => void;
+      
+      // sendAudioChunk: (chunk: ArrayBuffer) => void;
+      startWhisper: () => void;
+      stopWhisper: () => void;
       generateNotes: (fullTranscript: string) => Promise<string>;
       saveSession: (sessionData: any) => Promise<boolean>;
       loadSession: (sessionId: string) => Promise<any>;
@@ -171,33 +174,7 @@ function App() {
 
   // --- Audio Recording Logic ---
   const startRecording = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaRecorderRef.current = new MediaRecorder(stream);
-      audioChunksRef.current = []; // Clear previous chunks
-
-      mediaRecorderRef.current.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-          // Send chunk as ArrayBuffer (more direct for backend processing)
-          event.data.arrayBuffer().then(buffer => {
-            if (window.api) { // Check if api is available
-                window.api.sendAudioChunk(buffer);
-            } else {
-                console.error("window.api not available to send audio chunk");
-            }
-          });
-        }
-      };
-
-      mediaRecorderRef.current.onstop = () => {
-        // Optionally process the full blob here if needed
-        // const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' });
-        // console.log('Recording stopped, full blob available:', audioBlob);
-        stream.getTracks().forEach(track => track.stop()); // Stop microphone access
-      };
-
-      mediaRecorderRef.current.start(1000); // Trigger dataavailable every 1 second
+      window.api?.startWhisper(); // Start Whisper process
       setTranscript(''); // Reset transcript on new recording
       setNotes(''); // Reset notes
       setConcepts([]); // Reset concepts
@@ -205,20 +182,14 @@ function App() {
       setSessionId(`session_${Date.now()}`); // New session ID
       setIsRecording(true);
       setStatus('Recording...');
-    } catch (err) {
-      console.error('Error accessing microphone:', err);
-      setStatus('Error: Could not access microphone.');
-    }
   };
 
   const stopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-      setStatus('Processing transcript...'); // Status update while waiting for final segments
-      // Add a small delay to ensure last chunks are processed, or use a more robust sync mechanism
-      setTimeout(() => setStatus('Idle - Ready to generate notes'), 1500);
-    }
+    window.api?.stopWhisper(); // Stop Whisper process
+    setIsRecording(false);
+    setStatus('Processing transcript...'); // Status update while waiting for final segments
+    // Add a small delay to ensure last chunks are processed, or use a more robust sync mechanism
+    setTimeout(() => setStatus('Idle - Ready to generate notes'), 1500);
     
     // Auto-generate notes if enabled in settings
     if (settings.autoGenerateNotes) {
