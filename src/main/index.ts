@@ -9,6 +9,7 @@ import { processAndSaveConcepts } from "./concepts"; // Import concept functions
 import { generateQuiz, evaluateQuiz } from "./quiz"; // Import quiz functions
 import { getConceptsForSession, getQuiz } from "./storage";
 import { getSettings, saveSettings } from "./settings"; // Import settings functions
+import prepareQuestion from "./question";
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (require("electron-squirrel-startup")) {
@@ -169,6 +170,9 @@ const createWindow = () => {
     
     return result.filePaths[0];
   });
+
+  // Prepare questions
+  prepareQuestion(mainWindow);
 };
 
 app.on("ready", createWindow);

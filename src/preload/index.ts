@@ -75,6 +75,22 @@ contextBridge.exposeInMainWorld('api', {
   selectModelFile: (modelType: 'llm' | 'whisper'): Promise<string | null> => {
     return ipcRenderer.invoke('select-model-file', modelType);
   },
+
+  // --- Question Functions ---
+  askQuestion: (question: string) => {
+    console.log(`INTERFACE: asked question ${question}`)
+    ipcRenderer.send('ask-question', question);
+  },
+  onQuestionResponse: (callback: (response: string) => void) => {
+    const handler = (event: Electron.IpcRendererEvent, response: string) => callback(response);
+    ipcRenderer.on('llama-response', handler);
+    return () => {
+      ipcRenderer.removeListener('llama-response', handler);
+    };
+  },
+  rebootQuestionModel: () => {
+    ipcRenderer.send("question-reboot");
+  }
 });
 
 console.log('Preload script loaded.'); // Verify preload is running 
