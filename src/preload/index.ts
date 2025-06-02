@@ -78,7 +78,6 @@ contextBridge.exposeInMainWorld('api', {
 
   // --- Question Functions ---
   askQuestion: (question: string) => {
-    console.log(`INTERFACE: asked question ${question}`)
     ipcRenderer.send('ask-question', question);
   },
   onQuestionResponse: (callback: (response: string) => void) => {
@@ -88,8 +87,8 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.removeListener('llama-response', handler);
     };
   },
-  rebootQuestionModel: () => {
-    ipcRenderer.send("question-reboot");
+  loadQuestionModel: (model_path: string) => {
+    ipcRenderer.send("question-model-reload", model_path);
   }
 });
 

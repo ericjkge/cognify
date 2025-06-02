@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Dispatch, SetStateAction } from 'react';
 import '../styles/SettingsView.css';
 import { AppSettings } from '../../shared/types';
 
 interface SettingsViewProps {
   onClose: () => void;
+  settings: AppSettings,
+  setSettings: Dispatch<SetStateAction<AppSettings>>
 }
 
-const SettingsView: React.FC<SettingsViewProps> = ({ onClose }) => {
-  const [settings, setSettings] = useState<AppSettings>({});
+const SettingsView: React.FC<SettingsViewProps> = ({ onClose, settings, setSettings }) => {
+  // const [settings, setSettings] = useState<AppSettings>({});
   const [loading, setLoading] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 

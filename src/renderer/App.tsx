@@ -55,7 +55,7 @@ declare global {
             // Question Functions
             askQuestion: (question: string) => void;
             onQuestionResponse: (callback: (response: string) => void) => void;
-            rebootQuestionModel: () => void;
+            loadQuestionModel: (model_path: string) => void;
         };
     }
 }
@@ -450,7 +450,7 @@ function App() {
                     />
                 );
             case "question":
-                return <QuestionView />
+                return <QuestionView llmPath={settings.llmModelPath} />
             default:
                 return null;
         }
@@ -578,7 +578,7 @@ function App() {
             </main>
 
             {isSettingsOpen && (
-                <SettingsView onClose={() => setIsSettingsOpen(false)} />
+                <SettingsView settings={settings} setSettings={setSettings} onClose={() => setIsSettingsOpen(false)} />
             )}
         </div>
     );
