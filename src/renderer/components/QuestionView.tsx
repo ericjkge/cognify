@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 
+interface QuestionViewProps {
+    llmPath: string | undefined
+}
+
 interface AnswerBoxProps {
     key: string;
     question: string;
@@ -23,18 +27,17 @@ function AnswerBox({ question, answer }: AnswerBoxProps) {
     );
 }
 
-export default function QuestionView() {
+export default function QuestionView({llmPath}: QuestionViewProps) {
     const [questionPrompt, setQuestionPrompt] = useState<string>("");
     const [answers, setAnswers] = useState<AnswerBoxProps[]>([]);
     const [readyForQuestion, setReadyForQuestion] = useState<boolean>(true);
 
     useEffect(() => {
-        window.api.rebootQuestionModel();
-    }, []);
+        window.api.loadQuestionModel(llmPath || '');
+    }, [llmPath]);
 
     useEffect(() => {
         // Set up IPC listener for responses
-        console.log("setting up response handler");
         const handleResponse = (response: string) => {
             setAnswers((val) =>
                 val.map((elm) => {

@@ -4,28 +4,33 @@ import { ChildProcess, ChildProcessWithoutNullStreams, spawn } from "child_proce
 export default function prepareQuestion(mainWindow: BrowserWindow) {
     let proc: ChildProcessWithoutNullStreams;
     
-    function load_proc() {
+    function load_proc(model_path: string) {
         if (proc) {
             proc.kill();
         }
-        proc = spawn("llama-cli", ["-m", "models/Llama-3.2-1B-Instruct-Q2_K.gguf"]);
 
-        proc.stdout.on("data", (data) => {
-            // Send the data back to the renderer process
-            if (data) {
-                const response = data.toString();
-                // Send to all renderer processes
-                mainWindow.webContents.send('llama-response', response);
-            }
-        });
+        if (model_path) {
+            proc = spawn("llama-cli", ["-m", model_path]);
+
+            proc.stdout.on("data", (data) => {
+                // Send the data back to the renderer process
+                if (data) {
+                    const response = data.toString();
+                    // Send to all renderer processes
+                    mainWindow.webContents.send('llama-response', response);
+                }
+            });
+        }
     }
 
     // Set up IPC handler
     ipcMain.on('ask-question', (event, question) => {
-        proc.stdin.write(question + '\n');
+        if (proc) {
+            proc.stdin.write(question + '\n');
+        }
     });
 
-    ipcMain.on('question-reboot', (event) => {
-        load_proc();
+    ipcMain.on('question-model-reload', (event, model_path: string) => {
+        load_proc(model_path);
     })
 }
