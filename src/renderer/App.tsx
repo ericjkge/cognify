@@ -114,7 +114,7 @@ function App() {
         (event: KeyboardEvent) => {
             // Use Cmd on macOS, Ctrl elsewhere for common shortcuts
             const modifier =
-                process.platform === "darwin" ? event.metaKey : event.ctrlKey;
+                window.navigator.userAgent.includes('Mac') ? event.metaKey : event.ctrlKey;
 
             // Don't trigger shortcuts if in an input field
             if (
