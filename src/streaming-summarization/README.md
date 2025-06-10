@@ -37,18 +37,12 @@ The system implements the streaming summarization algorithm as follows:
 
 ## Installation
 
-1. Clone the repository:
-```bash
-git clone <repository-url>
-cd streaming-summarization
-```
-
-2. Install dependencies:
+1. Install dependencies:
 ```bash
 pip install -r requirements.txt
 ```
 
-3. Ensure the Llama-3.2-3B-Instruct model is available in the `models/` directory.
+2. Ensure the Llama-3.2-3B-Instruct model is available in the `models/` directory.
 
 ## Quick Start
 
@@ -163,13 +157,6 @@ New Transcript Chunk: {chunk}
 Updated Summary:
 ```
 
-## Performance Characteristics
-
-- **Latency**: ~1-3 seconds per chunk (depends on model size and hardware)
-- **Memory**: Constant memory usage with sliding window
-- **Scalability**: Handles continuous streams without memory growth
-- **Quality**: Maintains coherent summaries across long transcripts
-
 ## Example Output
 
 Input transcript chunks about machine learning:
@@ -192,34 +179,3 @@ python example.py
 ```
 
 This demonstrates basic streaming summarization functionality.
-
-## Customization
-
-### Custom Transcript Sources
-
-Replace the `TranscriptGenerator` with your own transcript source:
-
-```python
-def process_real_transcript(audio_stream):
-    summarizer = StreamingSummarizer()
-    
-    with summarizer:
-        for chunk in audio_stream:
-            # Convert audio to text (using your ASR system)
-            text_chunk = asr_system.transcribe(chunk)
-            
-            # Process the text chunk
-            result = summarizer.process_chunk(text_chunk)
-            yield result['summary']
-```
-
-### Custom Models
-
-Use different HuggingFace models:
-
-```python
-summarizer = StreamingSummarizer(
-    model_path="microsoft/DialoGPT-large",  # Different model
-    buffer_size=3
-)
-```
