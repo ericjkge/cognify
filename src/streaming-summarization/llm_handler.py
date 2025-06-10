@@ -77,31 +77,25 @@ class LLMHandler:
         Returns:
             Formatted prompt for the LLM
         """
-        length_constraint = f" (max {max_words} words)" if max_words else ""
         
         if not previous_summary.strip():
             # First chunk - create initial summary
-            prompt = f"""You are a real-time lecture summarizer. Create a concise summary of the following lecture transcript chunk{length_constraint}.
-
-Transcript Chunk:
-{new_chunk}
-
-Summary:"""
+            system_message = "You are a real-time lecture summarizer. Create a concise summary of the following lecture transcript chunk. Focus only on the key points actually mentioned in the transcript. Do not add information not present in the text. Output only the summary text with no additional commentary, explanations, or formatting."
+            user_message = f"Create a summary of this transcript chunk:\n\n{new_chunk}"
         else:
             # Update existing summary
-            prompt = f"""You are a real-time lecture summarizer. Your task is to update the previous summary with the new information from the latest part of the lecture transcript. Do not repeat information. Keep the summary concise and coherent{length_constraint}.
-
-Previous Summary:
-{previous_summary}
-
-New Transcript Chunk:
-{new_chunk}
-
-Updated Summary:"""
+            system_message = "You are a real-time lecture summarizer. Your task is to update the previous summary with the new information from the latest part of the lecture transcript. Only include information that is explicitly mentioned in the transcript chunks. Do not add external knowledge or elaborate beyond what is stated. Keep the summary concise and coherent. Output only the updated summary text with no additional commentary, explanations, or formatting."
+            user_message = f"Update this summary with the new transcript chunk:\n\nPrevious Summary:\n{previous_summary}\n\nNew Transcript Chunk:\n{new_chunk}"
         
+        messages = [
+            {"role": "system", "content": system_message},
+            {"role": "user", "content": user_message},
+        ]
+        
+        prompt = self.tokenizer.apply_chat_template(messages, tokenize=False)
         return prompt
     
-    def generate_summary(self, prompt: str, max_new_tokens: int = 150, temperature: float = 0.7) -> str:
+    def generate_summary(self, prompt: str, max_new_tokens: int = 4096, temperature: float = 0.7) -> str:
         """
         Generate an updated summary using the LLM.
         
@@ -130,8 +124,8 @@ Updated Summary:"""
                 )
             
             # Decode and extract only the new tokens
-            full_response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
-            summary = full_response[len(prompt):].strip()
+            full_response = self.tokenizer.decode(outputs[0], skip_special_tokens=False)
+            summary = full_response.split("<|start_header_id|>assistant<|end_header_id|>\n")[1].split("<|eot_id|>")[0]
             
             # Clean up the response
             summary = self._clean_summary(summary)
@@ -152,24 +146,14 @@ Updated Summary:"""
         Returns:
             Cleaned summary
         """
-        # Remove any unwanted patterns or artifacts
-        summary = summary.strip()
-        
-        # Remove duplicate sentences (basic deduplication)
-        sentences = summary.split('.')
-        unique_sentences = []
-        seen = set()
-        
-        for sentence in sentences:
-            sentence = sentence.strip()
-            if sentence and sentence.lower() not in seen:
-                unique_sentences.append(sentence)
-                seen.add(sentence.lower())
-        
-        return '. '.join(unique_sentences).strip()
+        summary_sentences = summary.strip().split(".")
+        summary_sentences = [sentence.strip() for sentence in summary_sentences if sentence.strip()]
+        cleaned_summary = ".\n\n".join(summary_sentences)
+        return cleaned_summary.strip()
+
     
     def update_summary(self, previous_summary: str, new_chunk: str, 
-                      max_words: Optional[int] = None, max_new_tokens: int = 150) -> str:
+                      max_words: Optional[int] = None, max_new_tokens: int = 4096) -> str:
         """
         High-level method to update summary with new transcript chunk.
         

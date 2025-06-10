@@ -20,7 +20,7 @@ def main():
     
     # Generate fake transcript data
     generator = TranscriptGenerator()
-    transcript_chunks = generator.generate_lecture_transcript(num_chunks=6)
+    transcript_chunks = generator.generate_lecture_transcript()
     
     print(f"\nGenerated {len(transcript_chunks)} transcript chunks")
     print("Starting streaming summarization...\n")
@@ -28,14 +28,13 @@ def main():
     # Initialize summarizer
     summarizer = StreamingSummarizer(
         buffer_size=3,  # Keep last 3 chunks in buffer
-        max_summary_words=100  # Limit summary to 100 words
     )
     
     # Process chunks
     with summarizer:
         for i, chunk in enumerate(transcript_chunks, 1):
             print(f"--- Processing Chunk {i} ---")
-            print(f"Input: {chunk[:80]}{'...' if len(chunk) > 80 else ''}")
+            print(f"Input: {chunk}")
             
             result = summarizer.process_chunk(chunk)
             
