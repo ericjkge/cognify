@@ -2,12 +2,14 @@
 
 // Assume a whisper library/binding exists:
 // import { WhisperInstance, WhisperModel } from 'some-whisper-binding';
-import { spawn } from 'child_process';
+import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
 import path from 'path';
 import { app } from 'electron';
 import { BrowserWindow } from 'electron';
+import { getSetting } from './settings';
+import assert from 'assert';
 
-let whisperProcess: ReturnType<typeof spawn> | null = null;
+let whisperProcess: ChildProcessWithoutNullStreams | null = null;
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -21,8 +23,9 @@ export async function initializeSpeechRecognition() {
     // whisperModel = await WhisperModel.load('/path/to/models/whisper-tiny.en.bin');
 
     // Create variables for paths to Whisper binary and model
-    const binaryPath = path.join(app.getAppPath(), "bin", "whisper-stream");
-    const modelPath = path.join(app.getAppPath(), "models", "whisper.cpp", "models", "ggml-base.en.bin");
+    const binaryPath = path.join(app.getAppPath(), "bin", "whisper-stream-2");
+    const modelPath = getSetting("whisperModelPath");
+    assert (modelPath !== undefined);
   
     whisperProcess = spawn(binaryPath, [
         '-m', modelPath,
