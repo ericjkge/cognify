@@ -19,7 +19,7 @@ class StreamingSummarizer:
     """
     
     def __init__(self, 
-                 model_path: str = "models/Llama-3.2-3B-Instruct",
+                 model_path: str = "models/Qwen3-4B",
                  buffer_size: int = 5,
                  max_summary_words: Optional[int] = None,
                  device: Optional[str] = None):

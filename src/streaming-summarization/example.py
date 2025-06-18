@@ -12,10 +12,10 @@ from data_generator import TranscriptGenerator
 
 def main():
     """Main function demonstrating streaming summarization."""
-    print("STREAMING SUMMARIZATION DEMO")
+    print("Streaming Summarization Demo")
     print("=" * 50)
     print("This demo showcases streaming summarization using")
-    print("the Llama-3.2-3B-Instruct model with HuggingFace transformers.")
+    print("the Qwen3-4B model with HuggingFace transformers.")
     print("=" * 50)
     
     # Generate fake transcript data
@@ -46,13 +46,13 @@ def main():
     
     # Show final statistics
     stats = summarizer.get_statistics()
-    print("FINAL STATISTICS")
+    print("Final Statistics")
     print(f"Total chunks processed: {stats['total_chunks_processed']}")
     print(f"Total processing time: {stats['total_processing_time']:.2f}s")
     print(f"Average processing time: {stats['average_processing_time']:.2f}s per chunk")
     print(f"Final summary length: {stats['current_summary_length']} words")
     
-    print("\nDemo completed successfully!")
+    print("\nDemo completed successfully.")
 
 
 if __name__ == "__main__":

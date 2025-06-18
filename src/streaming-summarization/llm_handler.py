@@ -16,7 +16,7 @@ class LLMHandler:
     for updating summaries based on new transcript chunks.
     """
     
-    def __init__(self, model_path: str = "models/Llama-3.2-3B-Instruct", device: Optional[str] = None):
+    def __init__(self, model_path: str = "models/Qwen3-4B", device: Optional[str] = None):
         """
         Initialize the LLM handler.
         
@@ -92,7 +92,12 @@ class LLMHandler:
             {"role": "user", "content": user_message},
         ]
         
-        prompt = self.tokenizer.apply_chat_template(messages, tokenize=False)
+        # Try to use chat template, but fall back to simple format if not available
+        try:
+            prompt = self.tokenizer.apply_chat_template(messages, tokenize=False)
+        except:
+            # Fallback to simple prompt format
+            prompt = f"{system_message}\n\n{user_message}\n\nResponse:"
         return prompt
     
     def generate_summary(self, prompt: str, max_new_tokens: int = 4096, temperature: float = 0.7) -> str:
@@ -123,9 +128,29 @@ class LLMHandler:
                     eos_token_id=self.tokenizer.eos_token_id,
                 )
             
-            # Decode and extract only the new tokens
-            full_response = self.tokenizer.decode(outputs[0], skip_special_tokens=False)
-            summary = full_response.split("<|start_header_id|>assistant<|end_header_id|>\n")[1].split("<|eot_id|>")[0]
+            # Decode the full response
+            full_response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+            
+            # Extract only the generated part (after the prompt)
+            prompt_decoded = self.tokenizer.decode(inputs['input_ids'][0], skip_special_tokens=True)
+            
+            # Find where the prompt ends and response begins
+            if prompt_decoded in full_response:
+                summary = full_response[len(prompt_decoded):].strip()
+            else:
+                # Fallback: try to find the response after common markers
+                markers = ["Create a summary of this transcript chunk:", "Update this summary with the new transcript chunk:", "assistant", "Assistant:", "Response:"]
+                summary = full_response
+                
+                for marker in markers:
+                    if marker in full_response:
+                        parts = full_response.split(marker, 1)
+                        if len(parts) > 1:
+                            summary = parts[1].strip()
+                            # Further clean if there's additional context after the marker
+                            if "New Transcript Chunk:" in summary:
+                                summary = summary.split("New Transcript Chunk:")[0].strip()
+                            break
             
             # Clean up the response
             summary = self._clean_summary(summary)
@@ -134,6 +159,7 @@ class LLMHandler:
             
         except Exception as e:
             logger.error(f"Failed to generate summary: {e}")
+            logger.error(f"Error details: {str(e)}")
             return previous_summary if 'previous_summary' in locals() else ""
     
     def _clean_summary(self, summary: str) -> str:

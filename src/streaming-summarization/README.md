@@ -1,10 +1,14 @@
 # Streaming Summarization
 
-A real-time streaming summarization system for lecture transcripts using HuggingFace Transformers and the Llama-3.2-3B-Instruct model.
+A real-time streaming summarization system for lecture transcripts using HuggingFace Transformers and the Qwen3-4B model.
 
 ## Overview
 
-This system implements a **sliding window streaming summarization algorithm** that processes incoming transcript chunks and maintains a coherent, evolving summary in real-time. The algorithm uses a state-based approach where each new transcript chunk updates the existing summary rather than creating a summary from scratch.
+This system implements a **sliding window streaming summarization algorithm** that processes incoming transcript chunks and maintains a coherent, evolving summary in real-time. The algorithm uses a state-based approach where each new transcript chunk updates the existing summary.
+
+### Key Innovation: Diff-Based Updates
+
+The system now supports **diff-based summarization**, where instead of regenerating the entire summary for each chunk, the LLM outputs only the changes (diff commands) needed to update the existing summary. This approach significantly reduces token usage and improves efficiency.
 
 ## Architecture
 
@@ -23,17 +27,22 @@ The system implements the streaming summarization algorithm as follows:
 ### System Components
 
 ```
-┌─────────────────────┐    ┌──────────────────────┐    ┌─────────────────────┐
-│ Transcript Stream   │───▶│ TranscriptBuffer     │───▶│ StreamingSummarizer │
-│ (chunks)            │    │ (Sliding Window)     │    │ (Main Controller)   │
-└─────────────────────┘    └──────────────────────┘    └─────────────────────┘
-                                                                  │
-                                                                  ▼
-┌─────────────────────┐    ┌──────────────────────┐    ┌─────────────────────┐
-│ Updated Summary     │◀───│ LLMHandler           │◀───│ Prompt Engineering  │
-│ (Output)            │    │ (HuggingFace Model)  │    │ & State Management  │
-└─────────────────────┘    └──────────────────────┘    └─────────────────────┘
+Transcript Stream  -->  TranscriptBuffer  -->  StreamingSummarizer
+   (chunks)          (Sliding Window)         (Main Controller)
+                                                      |
+                                                      v
+Updated Summary  <--  LLMHandler  <--  Prompt Engineering
+   (Output)        (HuggingFace)      & State Management
 ```
+
+## Diff-Based vs Full Mode Comparison
+
+| Aspect | Full Mode | Diff Mode |
+|--------|-----------|-----------|
+| **Token Usage** | Regenerates entire summary each time | Only generates changes |
+| **Efficiency** | O(n²) tokens for n chunks | O(n) tokens for n chunks |
+| **Output Size** | Grows with summary length | Stays small (only diffs) |
+| **Best For** | Short sessions, simple summaries | Long lectures, complex summaries |
 
 ## Installation
 
@@ -42,24 +51,24 @@ The system implements the streaming summarization algorithm as follows:
 pip install -r requirements.txt
 ```
 
-2. Ensure the Llama-3.2-3B-Instruct model is available in the `models/` directory.
+2. Ensure the Qwen3-4B model is available in the `models/` directory.
 
 ## Quick Start
 
 ### Basic Usage
 
 ```python
-from streaming_summarizer import StreamingSummarizer
+from streaming_summarizer_diff import StreamingSummarizerDiff
 from data_generator import TranscriptGenerator
 
 # Generate test data
 generator = TranscriptGenerator()
 transcript_chunks = generator.generate_lecture_transcript(num_chunks=5)
 
-# Initialize summarizer
-summarizer = StreamingSummarizer(
+# Initialize summarizer with diff mode (recommended)
+summarizer = StreamingSummarizerDiff(
     buffer_size=3,
-    max_summary_words=100
+    use_diff_mode=True  # Enable efficient diff-based updates
 )
 
 # Process transcript stream
@@ -67,21 +76,58 @@ with summarizer:
     for chunk in transcript_chunks:
         result = summarizer.process_chunk(chunk)
         print(f"Updated Summary: {result['summary']}")
+        if "diff_commands" in result:
+            print(f"Diff Commands: {result['diff_commands']}")
+```
+
+### Using Traditional Full Mode
+
+```python
+# For comparison or simpler use cases
+summarizer = StreamingSummarizerDiff(
+    buffer_size=3,
+    use_diff_mode=False  # Use traditional full regeneration
+)
 ```
 
 
 
 ## Modules
 
-### 1. `streaming_summarizer.py`
-Main controller class that orchestrates the streaming summarization process.
+### Core Modules
+
+#### 1. `streaming_summarizer_diff.py`
+Enhanced main controller supporting both diff and full modes.
 
 **Key Methods:**
 - `process_chunk(chunk)`: Process a single transcript chunk
-- `process_transcript_stream(chunks)`: Process multiple chunks with timing
+- `get_diff_history()`: Get history of all diff commands
+- `compare_efficiency()`: Compare token usage between modes
 - `get_statistics()`: Get processing statistics and metrics
 
-### 2. `transcript_buffer.py`
+#### 2. `diff_handler.py`
+Handles parsing and applying diff commands.
+
+**Key Features:**
+- Parse LLM-generated diff commands
+- Apply diffs to update summaries
+- Validate diff operations
+- Support for ADD, DELETE, MODIFY operations
+
+#### 3. `llm_handler_diff.py`
+Specialized LLM handler for generating diff commands.
+
+**Key Features:**
+- Prompt engineering for diff generation
+- Line-numbered summary formatting
+- Efficient token usage
+
+### Supporting Modules
+
+#### 4. `streaming_summarizer.py`
+Original controller class (maintained for compatibility).
+
+#### 5. `transcript_buffer.py`
 Manages the sliding window buffer of transcript chunks.
 
 **Features:**
@@ -89,31 +135,20 @@ Manages the sliding window buffer of transcript chunks.
 - Text aggregation and chunk retrieval methods
 - Buffer state monitoring
 
-### 3. `llm_handler.py`
-Handles LLM operations including model loading and prompt engineering.
+#### 6. `llm_handler.py`
+Original LLM handler for full summary regeneration.
 
-**Key Features:**
-- HuggingFace transformers integration
-- Optimized prompt templates for summary updates
-- Configurable generation parameters
-
-### 4. `data_generator.py`
+#### 7. `data_generator.py`
 Generates realistic fake transcript data for testing and demonstration.
 
-**Capabilities:**
-- Machine learning lecture content
-- Realistic filler phrases and transitions
-- Custom topic generation
-- Real-time streaming simulation
-
-### 5. `example.py`
-Simple demonstration script showing basic usage.
+#### 8. `example_diff.py`
+Comprehensive demo showcasing diff-based summarization with efficiency comparisons.
 
 ## Configuration Options
 
 ### StreamingSummarizer Parameters
 
-- `model_path`: Path to the pre-trained model (default: "models/Llama-3.2-3B-Instruct")
+- `model_path`: Path to the pre-trained model (default: "models/Qwen3-4B")
 - `buffer_size`: Number of chunks to keep in sliding window (default: 5)
 - `max_summary_words`: Maximum words in summary (None for growing summaries)
 - `device`: Device to run model on ("cpu", "cuda", or None for auto-detect)
@@ -170,12 +205,38 @@ Input transcript chunks about machine learning:
 **Chunk 3**: "Common examples include predicting house prices based on size and location..."
 **Summary 3**: "Machine learning lecture covering supervised learning which uses labeled datasets for classification and regression. Examples include house price prediction using features like size and location."
 
+## Diff Command Format
+
+The diff-based mode uses these commands:
+
+```
+ADD AFTER LINE X: New content to add after line X
+DELETE LINE X: Remove line X  
+MODIFY LINE X: Old content -> New content
+```
+
+Example diff output:
+```
+ADD AFTER LINE 2: The professor introduced gradient descent
+MODIFY LINE 4: Basic ML concepts -> Basic ML concepts including neural networks
+DELETE LINE 7:
+```
+
 ## Testing
 
-Run the simple example:
+Run the diff-based example:
+
+```bash
+python example_diff.py
+```
+
+This demonstrates:
+- Diff-based streaming summarization
+- Efficiency comparisons between modes
+- Visual diff command display
+
+Run the original example:
 
 ```bash
 python example.py
 ```
-
-This demonstrates basic streaming summarization functionality.
