@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "description": "AI-Powered Learning Assistant",
   "main": "out/main/index.js",
+  "type": "module",
+  "exports": "./index.js",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
@@ -27,11 +29,10 @@
   "dependencies": {
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
-    "better-sqlite3": "^11.9.1",
     "d3": "^7.9.0",
     "electron": "^35.1.5",
-    "electron-store": "^8.1.0",
     "electron-vite": "^3.1.0",
+    "node-llama-cpp": "^3.10.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-quill-new": "^3.4.6",
@@ -45,8 +46,7 @@
     "@types/node": "^22.15.19",
     "@types/uuid": "^10.0.0",
     "@vitejs/plugin-react": "^4.4.0",
-    "electron-builder": "^24.13.0",
-    "electron-squirrel-startup": "^1.0.0"
+    "electron-builder": "^24.13.0"
   },
   "build": {
     "appId": "com.cognify.app",

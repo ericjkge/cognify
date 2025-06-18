@@ -1,6 +1,6 @@
 // src/main/storage.ts (Conceptual)
 // This is a mock implementation for now - would be replaced with actual SQLite implementation
-import Database from 'better-sqlite3';
+// import Database from 'better-sqlite3';
 import { app } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs/promises';
@@ -22,7 +22,7 @@ const quizzes: Record<string, Quiz> = {};
 const conceptsBySession: Record<string, Concept[]> = {};
 
 // --- Database Setup ---
-let db: Database.Database;
+let db: any;
 
 // Initialize the database on module load
 (async function() {
@@ -52,7 +52,7 @@ export async function initializeStorage() {
         await fs.mkdir(path.dirname(dbPath), { recursive: true });
         
         // Open database connection
-        db = new Database(dbPath);
+        // db = new Database(dbPath);
         
         // Initialize schema
         initializeDatabaseSchema();

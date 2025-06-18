@@ -2,19 +2,19 @@
 
 // Assume a whisper library/binding exists:
 // import { WhisperInstance, WhisperModel } from 'some-whisper-binding';
-import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
-import path from 'path';
-import { app } from 'electron';
-import { BrowserWindow } from 'electron';
-import { getSetting } from './settings';
-import assert from 'assert';
+import { ChildProcessWithoutNullStreams, spawn } from "child_process";
+import path from "path";
+import { app } from "electron";
+import { BrowserWindow } from "electron";
+import { getSetting } from "./settings";
+import assert from "assert";
 
 let whisperProcess: ChildProcessWithoutNullStreams | null = null;
 
 let mainWindow: BrowserWindow | null = null;
 
 export function setMainWindow(win: BrowserWindow) {
-  mainWindow = win;
+    mainWindow = win;
 }
 
 export async function initializeSpeechRecognition() {
@@ -25,22 +25,17 @@ export async function initializeSpeechRecognition() {
     // Create variables for paths to Whisper binary and model
     const binaryPath = path.join(app.getAppPath(), "bin", "whisper-stream-2");
     const modelPath = getSetting("whisperModelPath");
-    assert (modelPath !== undefined);
-  
-    whisperProcess = spawn(binaryPath, [
-        '-m', modelPath,
-        '--language', 'en',
-      ]);
-    
-    whisperProcess.stdout.on("data", (data) => {
+    assert(modelPath !== undefined);
 
+    whisperProcess = spawn(binaryPath, ["-m", modelPath, "--language", "en"]);
+
+    whisperProcess.stdout.on("data", (data) => {
         const text = data.toString().trim();
         console.log(`[WHISPER] ${text}`);
 
         if (mainWindow) {
             mainWindow.webContents.send("transcript-update", text);
-          }
-
+        }
     });
 
     whisperProcess.stderr.on("data", (data) => {
@@ -86,4 +81,4 @@ export async function stopSpeechRecognition() {
 //     } catch (error) {
 //         console.error("Speech: Error during transcription:", error);
 //     }
-// } 
+// }
