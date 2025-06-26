@@ -1,6 +1,3 @@
-const __dirname = import.meta.dirname;
-const __filename = import.meta.filename;
-
 import { app, BrowserWindow, ipcMain, dialog } from "electron";
 import path from "path";
 
@@ -31,6 +28,7 @@ const createWindow = () => {
             preload: path.join(__dirname, "../preload/index.mjs"), // Use compiled MJS path
             contextIsolation: true, // Recommended security setting
             nodeIntegration: false, // Recommended security setting
+            sandbox: false,
         },
     });
 
