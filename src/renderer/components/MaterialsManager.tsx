@@ -28,7 +28,7 @@ const MaterialsManager: React.FC<MaterialsManagerProps> = ({ onMaterialsUpdated 
       const folderPath = await window.api.selectMaterialFolder();
       if (folderPath) {
         setSelectedFile(folderPath);
-        setIndexingStatus(`Selected folder: ${folderPath} (Folder indexing not implemented in this version)`);
+        setIndexingStatus(`Selected folder: ${folderPath}`);
       }
     } catch (error) {
       console.error('Error selecting folder:', error);
