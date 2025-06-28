@@ -24,13 +24,13 @@ export default function prepareQuestion(mainWindow: BrowserWindow) {
     }
 
     // Set up IPC handler
-    ipcMain.on('ask-question', (event, question) => {
+    ipcMain.on('ask-question', (_event, question) => {
         if (proc) {
             proc.stdin.write(question + '\n');
         }
     });
 
-    ipcMain.on('question-model-reload', (event, model_path: string) => {
+    ipcMain.on('question-model-reload', (_event, model_path: string) => {
         load_proc(model_path);
     })
 }

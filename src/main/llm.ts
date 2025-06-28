@@ -3,50 +3,122 @@
 // Assume an LLM library/binding exists:
 import {
     LlamaChatSession,
+    LlamaCompletion,
+    LlamaCompletionGenerationOptions,
     getLlama,
 } from "node-llama-cpp";
 import { retrieveContext } from "./rag"; // Import RAG function
 import { getSetting } from "./settings";
 import assert from "assert";
+import { BrowserWindow, ipcMain } from "electron";
 
-export let llmContext: {createSession: () => LlamaChatSession}; // Replace 'any' with actual type
+export let llmContext: { createSession: any }; // Replace 'any' with actual type
 
-export async function initializeLLM() {
+export async function initializeLLM(mainWindow: BrowserWindow) {
     console.log("LLM: Loading model...");
     console.log("Process architecture:", process.arch);
     console.log("Process platform:", process.platform);
-    
+
     const modelPath = getSetting("llmModelPath");
-    assert(modelPath);
+    assert(modelPath !== undefined);
 
     const llama = await getLlama({
-        gpu: "metal"  // Explicitly enable Metal GPU acceleration
+        // TODO: delete if unnecessary
+        gpu: "metal", // Explicitly enable Metal GPU acceleration
     });
-    const model = await llama.loadModel({
+    let model = await llama.loadModel({
         modelPath: modelPath,
     });
-    const context = await model.createContext();
 
-    const session = new LlamaChatSession({contextSequence: context.getSequence()});
-    const q1 = "Hi there, how are you?";
-    console.log("User: " + q1);
+    // Working test code:
 
-    const a1 = await session.prompt(q1);
-    console.log("AI: " + a1);
+    // const context = await model.createContext();
 
+    // const session = new LlamaChatSession({contextSequence: context.getSequence()});
+    // const q1 = "Hi there, how are you?";
+    // console.log("User: " + q1);
 
-    const q2 = "Summarize what you said";
-    console.log("User: " + q2);
+    // const a1 = await session.prompt(q1);
+    // console.log("AI: " + a1);
 
-    const a2 = await session.prompt(q2);
-    console.log("AI: " + a2);
+    // const q2 = "Summarize what you said";
+    // console.log("User: " + q2);
 
-    llmContext = {
-        createSession: () =>
-            new LlamaChatSession({
+    // const a2 = await session.prompt(q2);
+    // console.log("AI: " + a2);
+
+    const unexpectedOptions: string[] = ["onTextChunk", "onToken", "signal"];
+    const abortControllerMap: Map<string, AbortController> = new Map();
+
+    ipcMain.handle(
+        "create-llm-completion",
+        async (
+            _event,
+            queryId: string,
+            prompt: string,
+            generationOptions: LlamaCompletionGenerationOptions
+        ) => {
+            if (queryId in abortControllerMap)
+                throw new Error(`Duplicate queryID ${queryId}`);
+
+            const context = await model.createContext();
+            const completion = new LlamaCompletion({
                 contextSequence: context.getSequence(),
-            }),
-    };
+            });
+
+            for (const unexpectedOption of unexpectedOptions)
+                if (unexpectedOption in generationOptions)
+                    throw new Error(
+                        `create-llm-completion did not expect generation options to include ${unexpectedOption}`
+                    );
+
+            const abortController = new AbortController();
+            abortControllerMap.set(queryId, abortController);
+
+            void await completion.generateCompletion(prompt, {
+                maxTokens: 4096, // Arbitrary limit
+                onTextChunk(text: string) {
+                    if (!text) return;
+                    mainWindow.webContents.send(
+                        "llm-completion-response",
+                        queryId,
+                        text
+                    );
+                },
+                signal: abortController.signal,
+                ...generationOptions,
+            });
+
+            // Empty string signifying end of generation
+            mainWindow.webContents.send("llm-completion-response", queryId, "");
+
+            const abortResult = abortControllerMap.delete(queryId); // Can succeed or fail, if explicitely aborted
+            if (!abortResult) throw new Error(`Abort failed at the end of create-llm-completion for query ${queryId}`)
+        }
+    );
+
+    ipcMain.handle(
+        "abort-llm-completion",
+        (_event, queryId: string) => {
+            if (queryId in abortControllerMap) {
+                abortControllerMap.get(queryId)?.abort();
+                return true;
+            }
+            return false;
+        }
+    );
+
+    ipcMain.handle("create-llm-session", async (event, ...args) => {
+        throw new Error("create-llm-session Not implemented yet");
+    });
+
+    ipcMain.handle("prompt-llm-session", async (event, ...args) => {
+        throw new Error("prompt-llm-session Not implemented yet");
+    });
+
+    ipcMain.handle("delete-llm-session", async (event, ...args) => {
+        throw new Error("delete-llm-session Not implemented yet");
+    });
 }
 
 export async function generateNotesFromTranscript(

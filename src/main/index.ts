@@ -49,7 +49,7 @@ const createWindow = () => {
     //   .then(() => console.log("Whisper Initialized"))
     //   .catch((err) => console.error("Whisper Init Failed:", err));
 
-    initializeLLM()
+    initializeLLM(mainWindow)
         .then(() => console.log("LLM Initialized"))
         .catch((err) => console.error("LLM Init Failed:", err));
 

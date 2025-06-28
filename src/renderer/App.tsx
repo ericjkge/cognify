@@ -8,6 +8,7 @@ import { Concept, Quiz, AppSettings } from "../shared/types";
 import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.bubble.css";
 import QuestionView from "./components/QuestionView";
+import { ipcRenderer } from "electron";
 
 // Define the API shape based on preload script
 declare global {
@@ -57,6 +58,12 @@ declare global {
             askQuestion: (question: string) => void;
             onQuestionResponse: (callback: (response: string) => void) => void;
             loadQuestionModel: (model_path: string) => void;
+        };
+        ipcRenderer: {
+            on: (...args: Parameters<typeof ipcRenderer.on>) => void;
+            off: (...args: Parameters<typeof ipcRenderer.off>) => void;
+            send: (...args: Parameters<typeof ipcRenderer.send>) => void;
+            invoke: (...args: Parameters<typeof ipcRenderer.invoke>) => void;
         };
     }
 }
