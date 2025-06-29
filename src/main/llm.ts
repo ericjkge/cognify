@@ -58,7 +58,7 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
             prompt: string,
             generationOptions: LlamaCompletionGenerationOptions
         ) => {
-            if (queryId in abortControllerMap)
+            if (abortControllerMap.has(queryId))
                 throw new Error(`Duplicate queryID ${queryId}`);
 
             const context = await model.createContext();
@@ -76,14 +76,14 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
             abortControllerMap.set(queryId, abortController);
 
             void await completion.generateCompletion(prompt, {
-                maxTokens: 4096, // Arbitrary limit
+                maxTokens: 32, // Arbitrary limit
                 onTextChunk(text: string) {
-                    if (!text) return;
-                    mainWindow.webContents.send(
-                        "llm-completion-response",
-                        queryId,
-                        text
-                    );
+                    if (text)
+                        mainWindow.webContents.send(
+                            "llm-completion-response",
+                            queryId,
+                            text
+                        );
                 },
                 signal: abortController.signal,
                 ...generationOptions,
@@ -100,7 +100,7 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
     ipcMain.handle(
         "abort-llm-completion",
         (_event, queryId: string) => {
-            if (queryId in abortControllerMap) {
+            if (abortControllerMap.has(queryId)) {
                 abortControllerMap.get(queryId)?.abort();
                 return true;
             }

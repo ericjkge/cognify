@@ -9,6 +9,7 @@ import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.bubble.css";
 import QuestionView from "./components/QuestionView";
 import { ipcRenderer } from "electron";
+import { requestLLMCompletion } from "./utils/llm";
 
 // Define the API shape based on preload script
 declare global {
@@ -77,23 +78,22 @@ function App() {
     // Basic transcript and recording state
     const [isRecording, setIsRecording] = useState(false);
     const [transcript, setTranscript] = useState<string>("");
-    const [notes, setNotes] = useState<string>("");
+    const [notes, setNotes] = useState("Default contents of editor");
+    const [generateNotesAbortFn, setGenerateNotesAbortFn] = useState<
+        null | (() => void)
+    >(null);
     const [status, setStatus] = useState<string>("Idle");
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const audioChunksRef = useRef<Blob[]>([]);
 
     // Enhanced features state
-    const [activeTab, setActiveTab] = useState<TabName>("question");
+    const [activeTab, setActiveTab] = useState<TabName>("transcript");
     const [concepts, setConcepts] = useState<Concept[]>([]);
     const [quiz, setQuiz] = useState<Quiz | null>(null);
 
     // Settings state
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const [settings, setSettings] = useState<AppSettings>({});
-
-    const [editorValue, setEditorValue] = useState(
-        "Default contents of editor"
-    );
 
     // --- Load Settings ---
     useEffect(() => {
@@ -147,7 +147,11 @@ function App() {
             } else if (modifier && event.key === "g") {
                 // Cmd/Ctrl + G
                 event.preventDefault();
-                if (!isRecording && transcript) {
+                if (
+                    generateNotesAbortFn === null &&
+                    !isRecording &&
+                    transcript
+                ) {
                     console.log("Shortcut: Generate Notes");
                     handleGenerateNotes();
                 }
@@ -216,37 +220,45 @@ function App() {
         };
     }, []); // Empty dependency array means run once on mount
 
-  // --- Audio Recording Logic ---
-  const startRecording = async () => {
-      window.api?.startWhisper(); // Start Whisper process
-      setTranscript(''); // Reset transcript on new recording
-      setNotes(''); // Reset notes
-      setConcepts([]); // Reset concepts
-      setQuiz(null); // Reset quiz
-      setSessionId(`session_${Date.now()}`); // New session ID
-      setIsRecording(true);
-      setStatus('Recording...');
-  };
+    // --- Audio Recording Logic ---
+    const startRecording = async () => {
+        window.api?.startWhisper(); // Start Whisper process
+        setTranscript(""); // Reset transcript on new recording
+        setNotes(""); // Reset notes
+        setConcepts([]); // Reset concepts
+        setQuiz(null); // Reset quiz
+        setSessionId(`session_${Date.now()}`); // New session ID
+        setIsRecording(true);
+        setStatus("Recording...");
+    };
 
-  const stopRecording = () => {
-    window.api?.stopWhisper(); // Stop Whisper process
-    setIsRecording(false);
-    setStatus('Processing transcript...'); // Status update while waiting for final segments
-    // Add a small delay to ensure last chunks are processed, or use a more robust sync mechanism
-    setTimeout(() => setStatus('Idle - Ready to generate notes'), 1500);
-    
-    // Auto-generate notes if enabled in settings
-    if (settings.autoGenerateNotes) {
-      // Add a small delay to ensure last chunks are processed
-      setTimeout(() => {
-        if (transcript) {
-          handleGenerateNotes();
+    const stopRecording = () => {
+        window.api?.stopWhisper(); // Stop Whisper process
+        setIsRecording(false);
+        setStatus("Processing transcript..."); // Status update while waiting for final segments
+        // Add a small delay to ensure last chunks are processed, or use a more robust sync mechanism
+        setTimeout(() => setStatus("Idle - Ready to generate notes"), 1500);
+
+        // Auto-generate notes if enabled in settings
+        if (settings.autoGenerateNotes) {
+            // Add a small delay to ensure last chunks are processed
+            setTimeout(() => {
+                if (transcript) {
+                    handleGenerateNotes();
+                }
+            }, 1500);
         }
-      }, 1500);
-    }
-  };
+    };
 
     // --- Note Generation ---
+    const formatNotes = (notes: string) => {
+        notes = notes.replaceAll(/\r?\n/g, "<br />");
+        // notes = notes.replaceAll(/\*\*([^\*]+)\*\*/g, (_match, p1) => `<i>${p1}</i>`);
+        // notes = notes.replaceAll(/\*([^\*]+)\*/g, (_match, p1) => `<i>${p1}</i>`);
+
+        return notes;
+    };
+
     const handleGenerateNotes = async () => {
         if (!transcript) {
             alert("No transcript available to generate notes from.");
@@ -258,6 +270,33 @@ function App() {
         }
 
         setStatus("Generating Notes...");
+
+        const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format. Highlight key concepts, definitions, and formulas.
+
+Lecture Transcript:
+---
+${transcript}
+---
+
+Output only the notes and no additional text. Please be as concise as possible and only include the most imporatant information.
+Notes (incorporating context where relevant):
+`;
+
+        let generatedNotes = "";
+        const abortFn = requestLLMCompletion(prompt, (chunk: string) => {
+            console.log(`App.tsx received ${chunk}`);
+            if (!chunk) {
+                console.log("full notes:", generatedNotes);
+                setGenerateNotesAbortFn(null);
+                return;
+            }
+            generatedNotes += chunk;
+            setNotes(formatNotes(generatedNotes));
+        });
+        setGenerateNotesAbortFn(abortFn);
+
+        return;
+
         try {
             const generatedNotes = await window.api.generateNotes(transcript);
             setNotes(generatedNotes);
@@ -275,6 +314,11 @@ function App() {
         if (settings.autoExtractConcepts) {
             handleExtractConcepts();
         }
+    };
+
+    const handleGenerateNotesAbort = () => {
+        if (generateNotesAbortFn) generateNotesAbortFn();
+        setGenerateNotesAbortFn(null);
     };
 
     // --- Session Handling ---
@@ -389,8 +433,8 @@ function App() {
                             <ReactQuill
                                 id="notes-text-box"
                                 theme="bubble"
-                                value={editorValue}
-                                onChange={setEditorValue}
+                                value={notes}
+                                onChange={setNotes}
                             />
                         </div>
                         <div
@@ -537,14 +581,24 @@ function App() {
                             💾 Save
                         </button>
 
-                        <button
-                            className="notes-button"
-                            onClick={handleGenerateNotes}
-                            disabled={isRecording || !transcript}
-                            title="Generate Notes (⌘G)"
-                        >
-                            📝 Generate Notes
-                        </button>
+                        {generateNotesAbortFn === null ? (
+                            <button
+                                className="notes-button"
+                                onClick={handleGenerateNotes}
+                                disabled={isRecording || !transcript}
+                                title="Generate Notes (⌘G)"
+                            >
+                                📝 Generate Notes
+                            </button>
+                        ) : (
+                            <button
+                                className="notes-button"
+                                onClick={handleGenerateNotesAbort}
+                                title="Abort Notes Generation"
+                            >
+                                📝 Abort Notes Generation
+                            </button>
+                        )}
                     </div>
                 </div>
 
