@@ -2,6 +2,7 @@ import {
     Settings,
     VectorStoreIndex,
     MetadataMode,
+    storageContextFromDefaults,
 } from 'llamaindex';
 import { OllamaEmbedding } from "@llamaindex/ollama";
 import { SimpleDirectoryReader } from '@llamaindex/readers/directory';
@@ -10,12 +11,23 @@ import { PDFReader } from '@llamaindex/readers/pdf';
 import { DocxReader } from '@llamaindex/readers/docx';
 import { DocumentChunk } from '../shared/types';
 import * as path from "path";
-import { fs } from '@llamaindex/env';
+import { promises as fs } from 'fs';
+import { app } from 'electron'; // Option 1: Electron app
+import { homedir } from 'os'; // Option 2: test-rag.ts testing
 
-let vectorIndex: VectorStoreIndex | null = null
+let vectorIndex: VectorStoreIndex | null = null;
+let storageContext: any = null;
+let persistDir: string;
 
 export async function initializeRag() {
     try {
+        // Create path for persistent storage directory
+        persistDir = path.join(app.getPath('userData'), 'rag_storage'); // Option1 
+        // persistDir = path.join(homedir(), 'Desktop', 'rag_storage'); // Option 2
+        
+        // Make storage directory and parent folders as needed
+        await fs.mkdir(persistDir, { recursive: true });
+        
         // Set embedding model globally
         Settings.embedModel = new OllamaEmbedding({
             model: "nomic-embed-text",
@@ -24,8 +36,21 @@ export async function initializeRag() {
             }
         }) as any; // Type assertion to bypass type mismatch
 
-        vectorIndex = null;
-        console.log("RAG: Ready to index documents (in-memory only).");
+        // Create storage context (automatically loads existing data if present)
+        storageContext = await storageContextFromDefaults({
+            persistDir: persistDir
+        });
+
+        // Try to load the index from storage (otherwise set to null –> create new index)
+        try {
+            vectorIndex = await VectorStoreIndex.init({ storageContext });
+            console.log("RAG: Loaded existing index from storage.");
+        } catch (err) {
+            console.log("RAG: No existing index found, will create new one on first document.");
+            vectorIndex = null;
+        }
+
+        console.log(`RAG: Initialized with storage at ${persistDir}`);
 
     } catch (error) {
         console.error("RAG: Failed to initialize", error);
@@ -36,6 +61,9 @@ export async function initializeRag() {
 export async function indexDocument(filePath: string): Promise<number> {
     console.log(`RAG: Indexing document: ${filePath}`);
     try {
+        if (!storageContext) {
+            throw new Error("RAG not initialized. Call initializeRag() first.");
+        }
 
         const stat = await fs.stat(filePath);
         let documents = [];
@@ -67,9 +95,22 @@ export async function indexDocument(filePath: string): Promise<number> {
             return 0;
         }
 
-        // Build (or rebuild) the index every run
-        vectorIndex = await VectorStoreIndex.fromDocuments(documents);
-        console.log(`RAG: Successfully indexed ${documents.length} document(s) from ${filePath}`);
+        if (vectorIndex) {
+            // Add documents to existing index
+            console.log("RAG: Adding documents to existing index...");
+            for (const doc of documents) {
+                vectorIndex.insert(doc);
+            }
+        } else {
+            // Create index with storage context (automatically loads existing data if present)
+            console.log("RAG: Creating/loading index with documents...");
+            vectorIndex = await VectorStoreIndex.fromDocuments(documents, {
+                storageContext: storageContext
+            });
+        }
+
+        // Persistence happens automatically with storageContextFromDefaults!
+        console.log(`RAG: Successfully indexed and persisted ${documents.length} document(s) from ${filePath}`);
         return documents.length;
     } catch (error) {
         console.error(`RAG: Failed to index document ${filePath}:`, error);
@@ -80,13 +121,15 @@ export async function indexDocument(filePath: string): Promise<number> {
 export async function retrieveContext(query: string, topK = 3): Promise<DocumentChunk[]> {
     console.log(`RAG: Retrieving context for query: "${query.substring(0, 50)}..."`);
 
-    if (!vectorIndex) throw new Error("Vector index not initialized. Please index some documents first.")
+    if (!vectorIndex) {
+        throw new Error("Vector index not initialized. Please index some documents first.");
+    }
     
     // Create retriever from index
     const retriever = vectorIndex.asRetriever({ similarityTopK: topK });
 
     // Retrieve relevant nodes
-    const results = await retriever.retrieve(query)
+    const results = await retriever.retrieve(query);
 
     // Convert to DocumentChunk[]
     const documentChunks: DocumentChunk[] = results.map((nodeWithScore, i) => ({
@@ -99,4 +142,48 @@ export async function retrieveContext(query: string, topK = 3): Promise<Document
 
     console.log(`RAG: Retrieved ${documentChunks.length} context chunks.`);
     return documentChunks;
+}
+
+// Add function to clear storage (need to initialize first for persistDir and then reinitialize later on)
+export async function clearStorage(): Promise<void> {
+    try {
+        await fs.rm(persistDir, { recursive: true, force: true });
+        vectorIndex = null;
+        storageContext = null;
+        console.log("RAG: Storage cleared successfully");
+    } catch (error) {
+        console.error("RAG: Failed to clear storage:", error);
+        throw error;
+    }
+}
+
+// Add function to get storage info
+export async function getStorageInfo(): Promise<{
+    storageDir: string;
+    hasIndex: boolean;
+    indexSize?: number;
+}> {
+    try {
+        const indexStoreFile = path.join(persistDir, 'index_store.json');
+        let indexSize: number | undefined;
+        let hasIndex = false;
+
+        try {
+            const stats = await fs.stat(indexStoreFile);
+            indexSize = stats.size;
+            hasIndex = true;
+        } catch {
+            // File doesn't exist
+        }
+
+        return {
+            storageDir: persistDir,
+            hasIndex,
+            indexSize
+        };
+    } catch (error) {
+        console.error("RAG: Failed to get storage info:", error);
+        throw error;
+    }
 } 
+

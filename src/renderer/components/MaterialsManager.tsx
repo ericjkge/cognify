@@ -9,6 +9,9 @@ const MaterialsManager: React.FC<MaterialsManagerProps> = ({ onMaterialsUpdated 
   const [indexingStatus, setIndexingStatus] = useState<string>('');
   const [isIndexing, setIsIndexing] = useState<boolean>(false);
   const [indexedChunks, setIndexedChunks] = useState<number>(0);
+  const [query, setQuery] = useState('');
+  const [retrievalResults, setRetrievalResults] = useState<any[]>([]);
+  const [retrievalStatus, setRetrievalStatus] = useState('');
 
   const handleSelectFile = async () => {
     try {
@@ -62,6 +65,22 @@ const MaterialsManager: React.FC<MaterialsManagerProps> = ({ onMaterialsUpdated 
     }
   };
 
+  const handleRetrieveContext = async () => {
+    if (!query) {
+      setRetrievalStatus('Please enter a query.');
+      return;
+    }
+    setRetrievalStatus('Retrieving...');
+    try {
+      const results = await window.api.retrieveContext(query, 3);
+      setRetrievalResults(results);
+      setRetrievalStatus(`Retrieved ${results.length} chunks.`);
+    } catch (error) {
+      setRetrievalStatus('Error retrieving context.');
+      setRetrievalResults([]);
+    }
+  };
+
   return (
     <div className="MaterialsManager">
       <h2>Study Materials</h2>
@@ -84,6 +103,30 @@ const MaterialsManager: React.FC<MaterialsManagerProps> = ({ onMaterialsUpdated 
         <p>Status: {indexingStatus}</p>
         {indexedChunks > 0 && (
           <p>Indexed chunks: {indexedChunks}</p>
+        )}
+      </div>
+      <hr />
+      <h3>Test Retrieval</h3>
+      <input
+        type="text"
+        value={query}
+        onChange={e => setQuery(e.target.value)}
+        placeholder="Enter a query"
+        disabled={isIndexing}
+      />
+      <button onClick={handleRetrieveContext} disabled={isIndexing || !query}>
+        Retrieve Context
+      </button>
+      <div className="status-display">
+        <p>{retrievalStatus}</p>
+        {retrievalResults.length > 0 && (
+          <ul>
+            {retrievalResults.map((chunk, i) => (
+              <li key={i}>
+                <strong>{chunk.documentId}</strong>: {chunk.text.substring(0, 100)}...
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </div>
