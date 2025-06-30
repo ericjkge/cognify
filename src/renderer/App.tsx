@@ -209,7 +209,6 @@ function App() {
 
         console.log("Setting up transcript listener");
         const removeListener = window.api.onTranscriptUpdate((segment) => {
-            console.log("Renderer: Received transcript segment:", segment);
             setTranscript((prev) => prev + segment + " "); // Append segment
         });
 

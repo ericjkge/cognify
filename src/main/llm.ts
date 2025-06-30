@@ -75,6 +75,7 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
             const abortController = new AbortController();
             abortControllerMap.set(queryId, abortController);
 
+            console.log("Awaiting generation");
             void await completion.generateCompletion(prompt, {
                 maxTokens: 32, // Arbitrary limit
                 onTextChunk(text: string) {
