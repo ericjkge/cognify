@@ -32,5 +32,5 @@ Thumbs.db
 out/
 
 # Compiled models (large binary files)
-models/*.bin
-models/*.gguf 
+models/
+bin/

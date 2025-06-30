@@ -1,61 +1,159 @@
 // src/main/llm.ts (Conceptual)
 
 // Assume an LLM library/binding exists:
-// import { LlamaModel, LlamaContext, LlamaChatSession } from 'node-llama-cpp';
+import {
+    LlamaChatSession,
+    LlamaCompletion,
+    LlamaCompletionGenerationOptions,
+    getLlama,
+} from "node-llama-cpp";
 import { retrieveContext } from "./rag"; // Import RAG function
+import { getSetting } from "./settings";
+import assert from "assert";
+import { BrowserWindow, ipcMain } from "electron";
 
-export let llmContext: any; // Replace 'any' with actual type
+export let llmContext: { createSession: any }; // Replace 'any' with actual type
 
-export async function initializeLLM() {
-  console.log("LLM: Loading model...");
-  // const model = new LlamaModel({ modelPath: '/path/to/models/llama3-8b-q4.gguf' });
-  // llmContext = new LlamaContext({ model });
-  // Placeholder:
-  llmContext = {
-    // Mock
-    createSession: () => ({
-      prompt: async (promptText: string) => {
-        console.log("LLM Mock Prompt:", promptText.substring(0, 100) + "...");
-        await new Promise((resolve) => setTimeout(resolve, 1500)); // Simulate processing time
-        return `## Summary:\nBased on the transcript:\n - Point 1\n - Point 2\n## Key Concepts:\n - Concept A\n - Concept B`;
-      },
-    }),
-  };
-  console.log("LLM: Model loaded (mock).");
+export async function initializeLLM(mainWindow: BrowserWindow) {
+    console.log("LLM: Loading model...");
+    console.log("Process architecture:", process.arch);
+    console.log("Process platform:", process.platform);
+
+    const modelPath = getSetting("llmModelPath");
+    assert(modelPath !== undefined);
+
+    const llama = await getLlama({
+        // TODO: delete if unnecessary
+        gpu: "metal", // Explicitly enable Metal GPU acceleration
+    });
+    let model = await llama.loadModel({
+        modelPath: modelPath,
+    });
+
+    // Working test code:
+
+    // const context = await model.createContext();
+
+    // const session = new LlamaChatSession({contextSequence: context.getSequence()});
+    // const q1 = "Hi there, how are you?";
+    // console.log("User: " + q1);
+
+    // const a1 = await session.prompt(q1);
+    // console.log("AI: " + a1);
+
+    // const q2 = "Summarize what you said";
+    // console.log("User: " + q2);
+
+    // const a2 = await session.prompt(q2);
+    // console.log("AI: " + a2);
+
+    const unexpectedOptions: string[] = ["onTextChunk", "onToken", "signal"];
+    const abortControllerMap: Map<string, AbortController> = new Map();
+
+    ipcMain.handle(
+        "create-llm-completion",
+        async (
+            _event,
+            queryId: string,
+            prompt: string,
+            generationOptions: LlamaCompletionGenerationOptions
+        ) => {
+            if (abortControllerMap.has(queryId))
+                throw new Error(`Duplicate queryID ${queryId}`);
+
+            const context = await model.createContext();
+            const completion = new LlamaCompletion({
+                contextSequence: context.getSequence(),
+            });
+
+            for (const unexpectedOption of unexpectedOptions)
+                if (unexpectedOption in generationOptions)
+                    throw new Error(
+                        `create-llm-completion did not expect generation options to include ${unexpectedOption}`
+                    );
+
+            const abortController = new AbortController();
+            abortControllerMap.set(queryId, abortController);
+
+            console.log("Awaiting generation");
+            void await completion.generateCompletion(prompt, {
+                maxTokens: 32, // Arbitrary limit
+                onTextChunk(text: string) {
+                    if (text)
+                        mainWindow.webContents.send(
+                            "llm-completion-response",
+                            queryId,
+                            text
+                        );
+                },
+                signal: abortController.signal,
+                ...generationOptions,
+            });
+
+            // Empty string signifying end of generation
+            mainWindow.webContents.send("llm-completion-response", queryId, "");
+
+            const abortResult = abortControllerMap.delete(queryId); // Can succeed or fail, if explicitely aborted
+            if (!abortResult) throw new Error(`Abort failed at the end of create-llm-completion for query ${queryId}`)
+        }
+    );
+
+    ipcMain.handle(
+        "abort-llm-completion",
+        (_event, queryId: string) => {
+            if (abortControllerMap.has(queryId)) {
+                abortControllerMap.get(queryId)?.abort();
+                return true;
+            }
+            return false;
+        }
+    );
+
+    ipcMain.handle("create-llm-session", async (event, ...args) => {
+        throw new Error("create-llm-session Not implemented yet");
+    });
+
+    ipcMain.handle("prompt-llm-session", async (event, ...args) => {
+        throw new Error("prompt-llm-session Not implemented yet");
+    });
+
+    ipcMain.handle("delete-llm-session", async (event, ...args) => {
+        throw new Error("delete-llm-session Not implemented yet");
+    });
 }
 
 export async function generateNotesFromTranscript(
-  transcript: string
+    transcript: string
 ): Promise<string> {
-  if (!llmContext) {
-    throw new Error("LLM model not initialized.");
-  }
-
-  // 1. (Optional) Extract key terms from transcript for better RAG query
-  const queryTerms = transcript.substring(0, 200); // Simple example: use beginning of transcript
-
-  // 2. Retrieve relevant context from indexed materials
-  let contextText = "No relevant context found in study materials.";
-  try {
-    const contextChunks = await retrieveContext(queryTerms, 3); // Get top 3 chunks
-    if (contextChunks.length > 0) {
-      contextText = contextChunks
-        .map(
-          (c, i) =>
-            `Context Chunk ${i + 1} (Source: ${
-              c.metadata?.source || "N/A"
-            }):\n${c.text}`
-        )
-        .join("\n\n---\n\n");
+    if (!llmContext) {
+        throw new Error("LLM model not initialized.");
     }
-  } catch (error) {
-    console.error("LLM: Failed to retrieve context for notes:", error);
-    // Proceed without context or handle error differently
-  }
 
-  console.log("LLM: Creating generation session...");
-  const session = llmContext.createSession(); // Use actual API
-  const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format. Highlight key concepts, definitions, and formulas.
+    // 1. (Optional) Extract key terms from transcript for better RAG query
+    const queryTerms = transcript.substring(0, 200); // Simple example: use beginning of transcript
+
+    // 2. Retrieve relevant context from indexed materials
+    let contextText = "No relevant context found in study materials.";
+    try {
+        const contextChunks = await retrieveContext(queryTerms, 3); // Get top 3 chunks
+        if (contextChunks.length > 0) {
+            contextText = contextChunks
+                .map(
+                    (c, i) =>
+                        `Context Chunk ${i + 1} (Source: ${
+                            c.metadata?.source || "N/A"
+                        }):\n${c.text}`
+                )
+                .join("\n\n---\n\n");
+        }
+    } catch (error) {
+        console.error("LLM: Failed to retrieve context for notes:", error);
+        // Proceed without context or handle error differently
+    }
+
+    console.log("LLM: Creating generation session...");
+    const session = llmContext.createSession(); // Use actual API
+    const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format. Highlight key concepts, definitions, and formulas.
 
 Relevant Context from Study Materials:
 ---
@@ -70,13 +168,13 @@ ${transcript}
 Notes (incorporating context where relevant):
 `;
 
-  console.log("LLM: Sending prompt for note generation...");
-  try {
-    const notes = await session.prompt(prompt); // Use actual API
-    console.log("LLM: Received response with context.");
-    return notes;
-  } catch (error) {
-    console.error("LLM: Error during note generation with context:", error);
-    throw error; // Re-throw to be caught by caller
-  }
+    console.log("LLM: Sending prompt for note generation...");
+    try {
+        const notes = await session.prompt(prompt); // Use actual API
+        console.log("LLM: Received response with context.");
+        return notes;
+    } catch (error) {
+        console.error("LLM: Error during note generation with context:", error);
+        throw error; // Re-throw to be caught by caller
+    }
 }

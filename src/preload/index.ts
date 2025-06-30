@@ -1,15 +1,23 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { AppSettings } from '../shared/types';
+import type { AppSettings } from '../shared/types';
 
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
 contextBridge.exposeInMainWorld('api', {
   // --- Basic Audio/Transcript Functions ---
   // Renderer to Main (one-way)
-  sendAudioChunk: (chunk: ArrayBuffer) => {
-    ipcRenderer.send('audio-chunk', chunk);
-  },
+  
+  // sendAudioChunk: (chunk: ArrayBuffer) => {
+  //   ipcRenderer.send('audio-chunk', chunk);
+  // },
 
+  startWhisper: () => {
+    ipcRenderer.send('start-whisper');
+  },
+  
+  stopWhisper: () => {
+    ipcRenderer.send('stop-whisper');
+  },
   // Renderer to Main (two-way)
   generateNotes: (fullTranscript: string): Promise<string> => {
     return ipcRenderer.invoke('generate-notes', fullTranscript);
@@ -75,6 +83,43 @@ contextBridge.exposeInMainWorld('api', {
   selectModelFile: (modelType: 'llm' | 'whisper'): Promise<string | null> => {
     return ipcRenderer.invoke('select-model-file', modelType);
   },
+  retrieveContext: (query: string, topK: number = 3) => ipcRenderer.invoke("retrieve-context", query, topK),
+
+  // --- Question Functions ---
+  askQuestion: (question: string) => {
+    ipcRenderer.send('ask-question', question);
+  },
+  onQuestionResponse: (callback: (response: string) => void) => {
+    const handler = (event: Electron.IpcRendererEvent, response: string) => callback(response);
+    ipcRenderer.on('llama-response', handler);
+    return () => {
+      ipcRenderer.removeListener('llama-response', handler);
+    };
+  },
+  loadQuestionModel: (model_path: string) => {
+    ipcRenderer.send("question-model-reload", model_path);
+  }
+});
+
+// Expose ipcRenderer
+// Copied from node-llama-cpp-project/electron/preload.ts
+contextBridge.exposeInMainWorld("ipcRenderer", {
+    on(...args: Parameters<typeof ipcRenderer.on>) {
+        const [channel, listener] = args;
+        return ipcRenderer.on(channel, (event, ...args) => listener(event, ...args));
+    },
+    off(...args: Parameters<typeof ipcRenderer.off>) {
+        const [channel, ...omit] = args;
+        return ipcRenderer.off(channel, ...omit);
+    },
+    send(...args: Parameters<typeof ipcRenderer.send>) {
+        const [channel, ...omit] = args;
+        return ipcRenderer.send(channel, ...omit);
+    },
+    invoke(...args: Parameters<typeof ipcRenderer.invoke>) {
+        const [channel, ...omit] = args;
+        return ipcRenderer.invoke(channel, ...omit);
+    }
 });
 
 console.log('Preload script loaded.'); // Verify preload is running 

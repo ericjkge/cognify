@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog } from "electron";
 import path from "path";
 
-import { handleAudioChunk, initializeSpeechRecognition } from "./speech";
+import { initializeSpeechRecognition, stopSpeechRecognition } from "./speech";
 import { generateNotesFromTranscript, initializeLLM } from "./llm";
 import { saveSessionData, loadSessionData } from "./storage"; // Basic storage functions
 import { indexDocument, initializeRag, retrieveContext } from "./rag"; // Import RAG functions
@@ -9,181 +9,229 @@ import { processAndSaveConcepts } from "./concepts"; // Import concept functions
 import { generateQuiz, evaluateQuiz } from "./quiz"; // Import quiz functions
 import { getConceptsForSession, getQuiz } from "./storage";
 import { getSettings, saveSettings } from "./settings"; // Import settings functions
+import { setMainWindow } from "./speech"; // Import setMainWindow function for transcript updates
+import prepareQuestion from "./question";
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
-if (require("electron-squirrel-startup")) {
-  app.quit();
-}
+// if (require("electron-squirrel-startup")) {
+//     app.quit();
+// }
+
+// ^ Removed because require is not supported by ES modules
 
 const createWindow = () => {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    webPreferences: {
-      preload: path.join(__dirname, "../preload/index.js"), // Use compiled JS path
-      contextIsolation: true, // Recommended security setting
-      nodeIntegration: false, // Recommended security setting
-    },
-  });
-
-  // Load the index.html of the app.
-  if (process.env.NODE_ENV === "development") {
-    mainWindow.loadURL("http://localhost:5173/");
-    mainWindow.webContents.openDevTools(); // Open DevTools in dev mode
-  } else {
-    mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
-  }
-
-  // --- Initialize AI Models (Conceptual) ---
-  // These would load models into memory - potentially time/resource intensive!
-  initializeSpeechRecognition()
-    .then(() => console.log("Whisper Initialized"))
-    .catch((err) => console.error("Whisper Init Failed:", err));
-
-  initializeLLM()
-    .then(() => console.log("LLM Initialized"))
-    .catch((err) => console.error("LLM Init Failed:", err));
-
-  // Initialize RAG system
-  initializeRag()
-    .then(() => console.log("RAG Initialized"))
-    .catch((err) => console.error("RAG Init Failed:", err));
-
-  // --- IPC Handlers ---
-  ipcMain.on("audio-chunk", (event, chunk: ArrayBuffer) => {
-    // Pass audio chunk to the speech recognition module
-    handleAudioChunk(chunk, (transcriptSegment) => {
-      // Send incremental transcript back to renderer
-      mainWindow.webContents.send("transcript-update", transcriptSegment);
+    // Create the browser window.
+    const mainWindow = new BrowserWindow({
+        width: 1200,
+        height: 800,
+        webPreferences: {
+            preload: path.join(__dirname, "../preload/index.mjs"), // Use compiled MJS path
+            contextIsolation: true, // Recommended security setting
+            nodeIntegration: false, // Recommended security setting
+            sandbox: false,
+        },
     });
-  });
 
-  ipcMain.handle("generate-notes", async (event, fullTranscript: string) => {
-    console.log("Main: Received request to generate notes...");
-    try {
-      const notes = await generateNotesFromTranscript(fullTranscript);
-      console.log("Main: Notes generated.");
-      // Store or process notes further...
-      return notes; // Send generated notes back to renderer
-    } catch (error) {
-      console.error("Main: Note generation failed:", error);
-      throw error; // Propagate error back to renderer
+    setMainWindow(mainWindow);
+
+    // Load the index.html of the app.
+    if (process.env.NODE_ENV === "development") {
+        mainWindow.loadURL("http://localhost:5173/");
+        mainWindow.webContents.openDevTools(); // Open DevTools in dev mode
+    } else {
+        mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
     }
-  });
 
-  ipcMain.handle("save-session", async (event, sessionData: any) => {
-    return await saveSessionData(sessionData);
-  });
+    // --- Initialize AI Models (Conceptual) ---
+    // These would load models into memory - potentially time/resource intensive!
 
-  ipcMain.handle("load-session", async (event, sessionId: string) => {
-    return await loadSessionData(sessionId);
-  });
+    // initializeSpeechRecognition()
+    //   .then(() => console.log("Whisper Initialized"))
+    //   .catch((err) => console.error("Whisper Init Failed:", err));
 
-  // --- RAG Document Indexing Handlers ---
-  ipcMain.handle("select-material-folder", async () => {
-    const result = await dialog.showOpenDialog(mainWindow, { 
-      properties: ["openDirectory"],
-      title: "Select Folder Containing Study Materials" 
+    initializeLLM(mainWindow)
+        .then(() => console.log("LLM Initialized"))
+        .catch((err) => console.error("LLM Init Failed:", err));
+
+    // Initialize RAG system
+    initializeRag()
+        .then(() => console.log("RAG Initialized"))
+        .catch((err) => console.error("RAG Init Failed:", err));
+
+    // --- IPC Handlers ---
+
+    // ipcMain.on("audio-chunk", (event, chunk: ArrayBuffer) => {
+    //   // Pass audio chunk to the speech recognition module
+    //   handleAudioChunk(chunk, (transcriptSegment) => {
+    //     // Send incremental transcript back to renderer
+    //     mainWindow.webContents.send("transcript-update", transcriptSegment);
+    //   });
+    // });
+
+    ipcMain.on("start-whisper", () => {
+        initializeSpeechRecognition().catch(console.error);
     });
-    if (result.canceled || result.filePaths.length === 0) {
-      return null;
-    }
-    const folderPath = result.filePaths[0];
-    console.log(`Main: Selected folder for indexing: ${folderPath}`);
-    return folderPath;
-  });
 
-  ipcMain.handle("select-material-file", async () => {
-    const result = await dialog.showOpenDialog(mainWindow, { 
-      properties: ["openFile"],
-      filters: [
-        { name: "Documents", extensions: ["pdf", "docx", "txt"] }
-      ],
-      title: "Select Study Material to Index" 
+    ipcMain.on("stop-whisper", () => {
+        stopSpeechRecognition();
     });
-    if (result.canceled || result.filePaths.length === 0) {
-      return null;
-    }
-    const filePath = result.filePaths[0];
-    console.log(`Main: Selected file for indexing: ${filePath}`);
-    return filePath;
-  });
 
-  ipcMain.handle("index-document", async (event, filePath: string) => {
-    return await indexDocument(filePath);
-  });
-
-  // --- Concept Extraction Handlers ---
-  ipcMain.handle("extract-concepts", async (event, text: string, sessionId: string) => {
-    return await processAndSaveConcepts(text, sessionId);
-  });
-
-  ipcMain.handle("get-concepts", async (event, sessionId: string) => {
-    return await getConceptsForSession(sessionId);
-  });
-
-  // --- Quiz Generation Handlers ---
-  ipcMain.handle("generate-quiz", async (event, sourceText: string, options: any = {}) => {
-    const { difficulty = "medium", numQuestions = 5, focusConcepts } = options;
-    return await generateQuiz(sourceText, difficulty, numQuestions, focusConcepts);
-  });
-
-  ipcMain.handle("evaluate-quiz", async (event, quizId: string, userAnswers: Record<string, string | boolean>) => {
-    const quiz = await getQuiz(quizId);
-    if (!quiz) throw new Error(`Quiz not found: ${quizId}`);
-    return evaluateQuiz(quiz, userAnswers);
-  });
-
-  ipcMain.handle("get-quiz", async (event, quizId: string) => {
-    return await getQuiz(quizId);
-  });
-
-  // --- Settings Handlers ---
-  ipcMain.handle("get-settings", async () => {
-    return getSettings();
-  });
-
-  ipcMain.handle("save-settings", async (event, newSettings) => {
-    return saveSettings(newSettings);
-  });
-
-  ipcMain.handle("select-model-file", async (event, modelType) => {
-    const title = modelType === 'llm' 
-      ? 'Select LLM Model File' 
-      : 'Select Whisper Model File';
-    
-    const filters = modelType === 'llm'
-      ? [{ name: 'LLM Models', extensions: ['gguf', 'bin', 'model'] }]
-      : [{ name: 'Whisper Models', extensions: ['bin', 'model'] }];
-    
-    const result = await dialog.showOpenDialog(mainWindow, { 
-      properties: ["openFile"],
-      filters,
-      title
+    ipcMain.handle("generate-notes", async (event, fullTranscript: string) => {
+        console.log("Main: Received request to generate notes...");
+        try {
+            const notes = await generateNotesFromTranscript(fullTranscript);
+            console.log("Main: Notes generated.");
+            // Store or process notes further...
+            return notes; // Send generated notes back to renderer
+        } catch (error) {
+            console.error("Main: Note generation failed:", error);
+            throw error; // Propagate error back to renderer
+        }
     });
-    
-    if (result.canceled || result.filePaths.length === 0) {
-      return null;
-    }
-    
-    return result.filePaths[0];
+
+    ipcMain.handle("save-session", async (event, sessionData: any) => {
+        return await saveSessionData(sessionData);
+    });
+
+    ipcMain.handle("load-session", async (event, sessionId: string) => {
+        return await loadSessionData(sessionId);
+    });
+
+    // --- RAG Document Indexing Handlers ---
+    ipcMain.handle("select-material-folder", async () => {
+        const result = await dialog.showOpenDialog(mainWindow, {
+            properties: ["openDirectory"],
+            title: "Select Folder Containing Study Materials",
+        });
+        if (result.canceled || result.filePaths.length === 0) {
+            return null;
+        }
+        const folderPath = result.filePaths[0];
+        console.log(`Main: Selected folder for indexing: ${folderPath}`);
+        return folderPath;
+    });
+
+    ipcMain.handle("select-material-file", async () => {
+        const result = await dialog.showOpenDialog(mainWindow, {
+            properties: ["openFile"],
+            filters: [
+                { name: "Documents", extensions: ["pdf", "docx", "txt"] },
+            ],
+            title: "Select Study Material to Index",
+        });
+        if (result.canceled || result.filePaths.length === 0) {
+            return null;
+        }
+        const filePath = result.filePaths[0];
+        console.log(`Main: Selected file for indexing: ${filePath}`);
+        return filePath;
+    });
+
+    ipcMain.handle("index-document", async (event, filePath: string) => {
+        return await indexDocument(filePath);
+    });
+
+    // --- Concept Extraction Handlers ---
+    ipcMain.handle(
+        "extract-concepts",
+        async (event, text: string, sessionId: string) => {
+            return await processAndSaveConcepts(text, sessionId);
+        }
+    );
+
+    ipcMain.handle("get-concepts", async (event, sessionId: string) => {
+        return await getConceptsForSession(sessionId);
+    });
+
+    // --- Quiz Generation Handlers ---
+    ipcMain.handle(
+        "generate-quiz",
+        async (event, sourceText: string, options: any = {}) => {
+            const {
+                difficulty = "medium",
+                numQuestions = 5,
+                focusConcepts,
+            } = options;
+            return await generateQuiz(
+                sourceText,
+                difficulty,
+                numQuestions,
+                focusConcepts
+            );
+        }
+    );
+
+    ipcMain.handle(
+        "evaluate-quiz",
+        async (
+            event,
+            quizId: string,
+            userAnswers: Record<string, string | boolean>
+        ) => {
+            const quiz = await getQuiz(quizId);
+            if (!quiz) throw new Error(`Quiz not found: ${quizId}`);
+            return evaluateQuiz(quiz, userAnswers);
+        }
+    );
+
+    ipcMain.handle("get-quiz", async (event, quizId: string) => {
+        return await getQuiz(quizId);
+    });
+
+    // --- Settings Handlers ---
+    ipcMain.handle("get-settings", async () => {
+        return getSettings();
+    });
+
+    ipcMain.handle("save-settings", async (event, newSettings) => {
+        return saveSettings(newSettings);
+    });
+
+    ipcMain.handle("select-model-file", async (event, modelType) => {
+        const title =
+            modelType === "llm"
+                ? "Select LLM Model File"
+                : "Select Whisper Model File";
+
+        const filters =
+            modelType === "llm"
+                ? [{ name: "LLM Models", extensions: ["gguf", "bin", "model"] }]
+                : [{ name: "Whisper Models", extensions: ["bin", "model"] }];
+
+        const result = await dialog.showOpenDialog(mainWindow, {
+            properties: ["openFile"],
+            filters,
+            title,
+        });
+
+        if (result.canceled || result.filePaths.length === 0) {
+            return null;
+        }
+
+        return result.filePaths[0];
+    });
+
+  ipcMain.handle("retrieve-context", async (event, query: string, topK: number = 3) => {
+    return await retrieveContext(query, topK);
   });
+
+    // Prepare questions
+    prepareQuestion(mainWindow);
 };
 
 app.on("ready", createWindow);
 
 // Quit when all windows are closed, except on macOS.
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
+    if (process.platform !== "darwin") {
+        app.quit();
+    }
 });
 
 app.on("activate", () => {
-  // On OS X it's common to re-create a window in the app when the
-  // dock icon is clicked and there are no other windows open.
-  if (BrowserWindow.getAllWindows().length === 0) {
-    createWindow();
-  }
+    // On OS X it's common to re-create a window in the app when the
+    // dock icon is clicked and there are no other windows open.
+    if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+    }
 });
