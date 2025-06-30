@@ -81,4 +81,4 @@ export async function stopSpeechRecognition() {
 //     } catch (error) {
 //         console.error("Speech: Error during transcription:", error);
 //     }
-// }
+// } 
