@@ -23,7 +23,7 @@ export async function initializeSpeechRecognition() {
     // whisperModel = await WhisperModel.load('/path/to/models/whisper-tiny.en.bin');
 
     // Create variables for paths to Whisper binary and model
-    const binaryPath = path.join(app.getAppPath(), "bin", "whisper-stream-2");
+    const binaryPath = path.join(app.getAppPath(), "bin", "whisper-stream");
     const modelPath = getSetting("whisperModelPath");
     assert(modelPath !== undefined);
 
