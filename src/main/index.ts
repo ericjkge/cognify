@@ -211,6 +211,10 @@ const createWindow = () => {
         return result.filePaths[0];
     });
 
+  ipcMain.handle("retrieve-context", async (event, query: string, topK: number = 3) => {
+    return await retrieveContext(query, topK);
+  });
+
     // Prepare questions
     prepareQuestion(mainWindow);
 };

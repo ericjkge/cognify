@@ -83,6 +83,7 @@ contextBridge.exposeInMainWorld('api', {
   selectModelFile: (modelType: 'llm' | 'whisper'): Promise<string | null> => {
     return ipcRenderer.invoke('select-model-file', modelType);
   },
+  retrieveContext: (query: string, topK: number = 3) => ipcRenderer.invoke("retrieve-context", query, topK),
 
   // --- Question Functions ---
   askQuestion: (question: string) => {
