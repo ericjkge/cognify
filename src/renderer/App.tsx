@@ -77,7 +77,7 @@ function App() {
 
     // Basic transcript and recording state
     const [isRecording, setIsRecording] = useState(false);
-    const [transcript, setTranscript] = useState<string>("");
+    const [transcript, setTranscript] = useState<string>();
     const [notes, setNotes] = useState("Default contents of editor");
     const [generateNotesAbortFn, setGenerateNotesAbortFn] = useState<
         null | (() => void)
@@ -292,7 +292,7 @@ Notes (incorporating context where relevant):
             generatedNotes += chunk;
             setNotes(formatNotes(generatedNotes));
         });
-        setGenerateNotesAbortFn(abortFn);
+        setGenerateNotesAbortFn((_) => abortFn);
 
         return;
 
@@ -316,6 +316,7 @@ Notes (incorporating context where relevant):
     };
 
     const handleGenerateNotesAbort = () => {
+        console.log("what is", generateNotesAbortFn);
         if (generateNotesAbortFn) generateNotesAbortFn();
         setGenerateNotesAbortFn(null);
     };
@@ -465,7 +466,7 @@ Notes (incorporating context where relevant):
                     />
                 );
             case "question":
-                return <QuestionView llmPath={settings.llmModelPath} />;
+                return <QuestionView />;
             default:
                 return null;
         }

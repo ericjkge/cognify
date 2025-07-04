@@ -2,9 +2,11 @@
 
 // Assume an LLM library/binding exists:
 import {
+    LLamaChatPromptOptions,
     LlamaChatSession,
     LlamaCompletion,
     LlamaCompletionGenerationOptions,
+    LlamaContext,
     getLlama,
 } from "node-llama-cpp";
 import { retrieveContext } from "./rag"; // Import RAG function
@@ -13,6 +15,12 @@ import assert from "assert";
 import { BrowserWindow, ipcMain } from "electron";
 
 export let llmContext: { createSession: any }; // Replace 'any' with actual type
+
+interface SessionInfo {
+    context: LlamaContext;
+    session: LlamaChatSession;
+    abortController: AbortController | null; // If this value is not NULL, then the session is already in the process of generating text
+}
 
 export async function initializeLLM(mainWindow: BrowserWindow) {
     console.log("LLM: Loading model...");
@@ -50,6 +58,8 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
     const unexpectedOptions: string[] = ["onTextChunk", "onToken", "signal"];
     const abortControllerMap: Map<string, AbortController> = new Map();
 
+    // LLM Completions
+
     ipcMain.handle(
         "create-llm-completion",
         async (
@@ -59,12 +69,9 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
             generationOptions: LlamaCompletionGenerationOptions
         ) => {
             if (abortControllerMap.has(queryId))
-                throw new Error(`Duplicate queryID ${queryId}`);
-
-            const context = await model.createContext();
-            const completion = new LlamaCompletion({
-                contextSequence: context.getSequence(),
-            });
+                throw new Error(
+                    `[create-llm-completion] Duplicate queryID ${queryId}`
+                );
 
             for (const unexpectedOption of unexpectedOptions)
                 if (unexpectedOption in generationOptions)
@@ -72,12 +79,17 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                         `create-llm-completion did not expect generation options to include ${unexpectedOption}`
                     );
 
+            const context = await model.createContext();
+            const completion = new LlamaCompletion({
+                contextSequence: context.getSequence(),
+            });
+
             const abortController = new AbortController();
             abortControllerMap.set(queryId, abortController);
 
             console.log("Awaiting generation");
-            void await completion.generateCompletion(prompt, {
-                maxTokens: 32, // Arbitrary limit
+            void (await completion.generateCompletion(prompt, {
+                maxTokens: 4096, // Arbitrary limit
                 onTextChunk(text: string) {
                     if (text)
                         mainWindow.webContents.send(
@@ -88,37 +100,111 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                 },
                 signal: abortController.signal,
                 ...generationOptions,
-            });
+            }));
 
             // Empty string signifying end of generation
             mainWindow.webContents.send("llm-completion-response", queryId, "");
 
             const abortResult = abortControllerMap.delete(queryId); // Can succeed or fail, if explicitely aborted
-            if (!abortResult) throw new Error(`Abort failed at the end of create-llm-completion for query ${queryId}`)
+            if (!abortResult)
+                throw new Error(
+                    `Abort failed at the end of create-llm-completion for query ${queryId}`
+                );
         }
     );
+
+    ipcMain.handle("abort-llm-completion", (_event, queryId: string) => {
+        if (abortControllerMap.has(queryId)) {
+            abortControllerMap.get(queryId)?.abort();
+            return true;
+        }
+        return false;
+    });
+
+    // LLM Sessions
+
+    const sessionMap: Map<string, SessionInfo> = new Map();
+
+    ipcMain.handle("create-llm-session", async (_event, sessionId: string) => {
+        if (sessionMap.has(sessionId))
+            throw new Error(
+                `[create-llm-session] Duplicate sessionId ${sessionId}`
+            );
+
+        const context = await model.createContext({
+            contextSize: 8192
+        });
+        const session = new LlamaChatSession({
+            contextSequence: context.getSequence(),
+        });
+
+        sessionMap.set(sessionId, {
+            context: context,
+            session: session,
+            abortController: null,
+        });
+        mainWindow.webContents.send("llm-session-response", sessionId, "");
+    });
 
     ipcMain.handle(
-        "abort-llm-completion",
-        (_event, queryId: string) => {
-            if (abortControllerMap.has(queryId)) {
-                abortControllerMap.get(queryId)?.abort();
-                return true;
-            }
-            return false;
+        "prompt-llm-session",
+        async (
+            _event,
+            sessionId: string,
+            prompt: string,
+            generationOptions: LLamaChatPromptOptions
+        ) => {
+            for (const unexpectedOption of unexpectedOptions)
+                if (unexpectedOption in generationOptions)
+                    throw new Error(
+                        `create-llm-session did not expect generation options to include ${unexpectedOption}`
+                    );
+
+            const sessionInfo = sessionMap.get(sessionId)!;
+            if (!sessionInfo)
+                throw new Error(
+                    `[create-llm-session] Unknown session sessionId ${sessionId}`
+                );
+
+            if (sessionInfo.abortController !== null)
+                throw new Error(
+                    `[create-llm-session] Session ${sessionId} is already generating text`
+                );
+
+            const abortController = new AbortController();
+            sessionInfo.abortController = abortController;
+            // console.log("Prompting session!");
+            void (await sessionInfo.session.prompt(prompt, {
+                maxTokens: 4096, // Arbitrary limit
+                onTextChunk(text: string) {
+                    if (text)
+                        mainWindow.webContents.send(
+                            "llm-session-response",
+                            sessionId,
+                            text
+                        );
+                },
+                signal: abortController.signal,
+                ...generationOptions,
+            }));
+            mainWindow.webContents.send("llm-session-response", sessionId, "");
+            sessionInfo.abortController = null;
         }
     );
 
-    ipcMain.handle("create-llm-session", async (event, ...args) => {
-        throw new Error("create-llm-session Not implemented yet");
+    ipcMain.handle("abort-llm-session", async (_event, sessionId: string) => {
+        const sessionInfo = sessionMap.get(sessionId);
+        if (sessionInfo && sessionInfo.abortController)
+            sessionInfo.abortController.abort();
     });
 
-    ipcMain.handle("prompt-llm-session", async (event, ...args) => {
-        throw new Error("prompt-llm-session Not implemented yet");
-    });
-
-    ipcMain.handle("delete-llm-session", async (event, ...args) => {
-        throw new Error("delete-llm-session Not implemented yet");
+    ipcMain.handle("delete-llm-session", async (_event, sessionId: string) => {
+        const sessionInfo = sessionMap.get(sessionId);
+        if (sessionInfo) {
+            if (sessionInfo.abortController)
+                sessionInfo.abortController.abort();
+            sessionMap.delete(sessionId);
+        }
     });
 }
 

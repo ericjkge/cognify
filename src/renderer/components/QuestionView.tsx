@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
+import { LLMSessionInterface, requestLLMSession } from "../utils/llm";
 
 interface QuestionViewProps {
-    llmPath: string | undefined
+    llmPath: string | undefined;
 }
 
 interface AnswerBoxProps {
-    key: string;
     question: string;
     answer: string;
 }
@@ -27,55 +27,57 @@ function AnswerBox({ question, answer }: AnswerBoxProps) {
     );
 }
 
-export default function QuestionView({llmPath}: QuestionViewProps) {
+export default function QuestionView() {
     const [questionPrompt, setQuestionPrompt] = useState<string>("");
-    const [answers, setAnswers] = useState<AnswerBoxProps[]>([]);
-    const [readyForQuestion, setReadyForQuestion] = useState<boolean>(true);
+    const [answers, setAnswers] = useState<
+        { key: string; props: AnswerBoxProps }[]
+    >([]);
+    const [latestAnswer, setLatestAnswer] = useState<{
+        done: boolean;
+        props: AnswerBoxProps | undefined;
+    }>({ done: false, props: undefined });
 
-    useEffect(() => {
-        window.api.loadQuestionModel(llmPath || '');
-    }, [llmPath]);
+    const llmSession = useRef<LLMSessionInterface>(null);
+    function getLLMSession() {
+        if (llmSession.current) return llmSession.current;
+        // console.log("Creating session!");
+        const session = requestLLMSession((chunk: string) => {
+            // console.log("QuestionView received chunk ", chunk);
+            if (chunk)
+                setLatestAnswer(({ props }) => ({
+                    done: false,
+                    props: props && {
+                        ...props,
+                        answer: props.answer + chunk,
+                    },
+                }));
+            else setLatestAnswer(({ props }) => ({ done: true, props }));
+        });
+        llmSession.current = session;
+        return session;
+    }
+    void getLLMSession();
+    function handleDeleteSession() {
+        if (llmSession.current) {
+            llmSession.current.delete_session();
+            llmSession.current = null;
+        }
+    }
 
-    useEffect(() => {
-        // Set up IPC listener for responses
-        const handleResponse = (response: string) => {
-            setAnswers((val) =>
-                val.map((elm) => {
-                    if (val[val.length - 1].key === elm.key) {
-                        let new_answer = elm.answer + response;
-
-                        // Naive check: see if it ends with \n\n>
-                        if (new_answer.endsWith("\n\n> ")) {
-                            new_answer = new_answer.slice(0, -4);
-                            setReadyForQuestion(true);
-                        }
-                        return {
-                            ...elm,
-                            answer: new_answer,
-                        };
-                    }
-                    return elm;
-                })
-            );
-        };
-
-        const cleanup = window.api.onQuestionResponse(handleResponse);
-        return cleanup;
-    }, [answers.length]);
+    useEffect(() => handleDeleteSession, []); // delete session on unmount
 
     const onSubmitQuestion = (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         if (questionPrompt) {
-            const currentKey = uuidv4();
+            if (!latestAnswer.done)
+                throw new Error(
+                    "Submitted question but latestAnswer is defined. User should not have been allowed to submit a prompt without the previous prompt finishing."
+                );
             setQuestionPrompt("");
-            setAnswers((val) => [
-                ...val,
-                { key: currentKey, question: questionPrompt, answer: "" },
-            ]);
-            setReadyForQuestion(false);
-
-            // Send question to main process using the exposed API
-            window.api.askQuestion(questionPrompt);
+            if (latestAnswer.props)
+                setAnswers(answers => [...answers, {key: uuidv4(), props: latestAnswer.props!}]);
+            setLatestAnswer({ done: false, props: {question: questionPrompt, answer: "" }});
+            getLLMSession().prompt(questionPrompt);
         }
     };
 
@@ -95,14 +97,15 @@ export default function QuestionView({llmPath}: QuestionViewProps) {
                 <input
                     id="question-submit"
                     type="submit"
-                    disabled={!readyForQuestion}
+                    disabled={!latestAnswer.done}
                     value={"Enter"}
                 />
             </form>
             <div id="question-answers-wrapper">
-                {answers.map((ans) => (
-                    <AnswerBox {...ans} />
+                {answers.map(({ key, props }) => (
+                    <AnswerBox key={key} {...props} />
                 ))}
+                {latestAnswer.props && <AnswerBox {...latestAnswer.props} />}
             </div>
         </div>
     );
