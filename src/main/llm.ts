@@ -14,6 +14,7 @@ import { getSetting } from "./settings";
 import assert from "assert";
 import { BrowserWindow, ipcMain } from "electron";
 
+
 export let llmContext: { createSession: any }; // Replace 'any' with actual type
 
 interface SessionInfo {
@@ -146,8 +147,7 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
         mainWindow.webContents.send("llm-session-response", sessionId, "");
     });
 
-    ipcMain.handle(
-        "prompt-llm-session",
+    ipcMain.handle("prompt-llm-session",
         async (
             _event,
             sessionId: string,
@@ -171,10 +171,37 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                     `[create-llm-session] Session ${sessionId} is already generating text`
                 );
 
+            // --- RAG CONTEXT INJECTION ---
+            let contextText = "";
+            try {
+                const contextChunks = await retrieveContext(prompt, 3); // top 3 relevant chunks
+                if (contextChunks.length > 0) {
+                    contextText = contextChunks
+                        .map(
+                            (c, i) =>
+                                `Context Chunk ${i + 1} (Source: ${
+                                    c.metadata?.source || "N/A"
+                                }):\n${c.text}`
+                        )
+                        .join("\n\n---\n\n");
+                }
+            } catch (error) {
+                console.error("LLM: Failed to retrieve context for question:", error);
+            }
+
+            // Build enhanced prompt
+            const enhancedPrompt = contextText
+            ? `You are a helpful assistant. The following context is from the user's documents. Use it *only if* it helps answer the user's question — otherwise, ignore it and rely on your own knowledge. Do *not* mention the context unless you use it.
+                
+            Relevant Context:
+            ${contextText}
+            
+            User Question: ${prompt}`
+                : prompt;
+
             const abortController = new AbortController();
             sessionInfo.abortController = abortController;
-            // console.log("Prompting session!");
-            void (await sessionInfo.session.prompt(prompt, {
+            void (await sessionInfo.session.prompt(enhancedPrompt, {
                 maxTokens: 4096, // Arbitrary limit
                 onTextChunk(text: string) {
                     if (text)
