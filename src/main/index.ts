@@ -28,19 +28,13 @@ const createWindow = () => {
             preload: path.join(__dirname, "../preload/index.mjs"), // Use compiled MJS path
             contextIsolation: true, // Recommended security setting
             nodeIntegration: false, // Recommended security setting
-            sandbox: false,
+            sandbox: false, // TODO: Recommended true, but breaks our code
         },
     });
 
     setMainWindow(mainWindow);
 
-    // Load the index.html of the app.
-    if (process.env.NODE_ENV === "development") {
-        mainWindow.loadURL("http://localhost:5173/");
-        mainWindow.webContents.openDevTools(); // Open DevTools in dev mode
-    } else {
-        mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
-    }
+    const async_inits: Promise<void>[] = [];
 
     // --- Initialize AI Models (Conceptual) ---
     // These would load models into memory - potentially time/resource intensive!
@@ -49,14 +43,18 @@ const createWindow = () => {
     //   .then(() => console.log("Whisper Initialized"))
     //   .catch((err) => console.error("Whisper Init Failed:", err));
 
-    initializeLLM(mainWindow)
-        .then(() => console.log("LLM Initialized"))
-        .catch((err) => console.error("LLM Init Failed:", err));
+    async_inits.push(
+        initializeLLM(mainWindow)
+            .then(() => console.log("LLM Initialized"))
+            .catch((err) => console.error("LLM Init Failed:", err))
+    );
 
     // Initialize RAG system
-    initializeRag()
-        .then(() => console.log("RAG Initialized"))
-        .catch((err) => console.error("RAG Init Failed:", err));
+    async_inits.push(
+        initializeRag()
+            .then(() => console.log("RAG Initialized"))
+            .catch((err) => console.error("RAG Init Failed:", err))
+    );
 
     // --- IPC Handlers ---
 
@@ -211,12 +209,25 @@ const createWindow = () => {
         return result.filePaths[0];
     });
 
-  ipcMain.handle("retrieve-context", async (event, query: string, topK: number = 3) => {
-    return await retrieveContext(query, topK);
-  });
+    ipcMain.handle(
+        "retrieve-context",
+        async (event, query: string, topK: number = 3) => {
+            return await retrieveContext(query, topK);
+        }
+    );
 
     // Prepare questions
     prepareQuestion(mainWindow);
+
+    Promise.all(async_inits).then(() => {
+        // Load the index.html of the app.
+        if (process.env.NODE_ENV === "development") {
+            mainWindow.loadURL("http://localhost:5173/");
+            mainWindow.webContents.openDevTools(); // Open DevTools in dev mode
+        } else {
+            mainWindow.loadFile(path.join(__dirname, "../renderer/index.html"));
+        }
+    });
 };
 
 app.on("ready", createWindow);

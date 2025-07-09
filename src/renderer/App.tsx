@@ -363,7 +363,7 @@ Notes (incorporating context where relevant):
         setStatus("Extracting concepts...");
         try {
             // Use notes if available, otherwise use transcript
-            const sourceText = notes || transcript;
+            const sourceText = notes || transcript || "";
             const extractedConcepts = await window.api.extractConcepts(
                 sourceText,
                 sessionId
@@ -397,7 +397,7 @@ Notes (incorporating context where relevant):
         setStatus("Generating quiz...");
         try {
             // Use notes if available, otherwise use transcript
-            const sourceText = notes || transcript;
+            const sourceText = notes || transcript || "";
 
             // Extract concept terms for focus
             const focusConcepts =
@@ -419,56 +419,6 @@ Notes (incorporating context where relevant):
         } catch (error) {
             console.error("Failed to generate quiz:", error);
             setStatus("Error generating quiz.");
-        }
-    };
-
-    // --- Tab Navigation ---
-    const renderTabContent = () => {
-        switch (activeTab) {
-            case "transcript":
-                return (
-                    <div id="notes-and-transcript" className="Panels">
-                        <div id="notes-text-box-wrapper" className="NotesPanel">
-                            <h2>Generated Notes</h2>
-                            <ReactQuill
-                                id="notes-text-box"
-                                theme="bubble"
-                                value={notes}
-                                onChange={setNotes}
-                            />
-                        </div>
-                        <div
-                            id="transcript-text-box-wrapper"
-                            className="TranscriptPanel"
-                        >
-                            <h2>Live Transcript</h2>
-                            <textarea value={transcript} readOnly rows={15} />
-                        </div>
-                    </div>
-                );
-            case "materials":
-                return (
-                    <MaterialsManager
-                        onMaterialsUpdated={() =>
-                            setStatus("Materials updated")
-                        }
-                    />
-                );
-            case "concepts":
-                return <ConceptMap concepts={concepts} />;
-            case "quiz":
-                return (
-                    <QuizView
-                        quiz={quiz}
-                        onQuizComplete={(score) =>
-                            setStatus(`Quiz completed with score: ${score}%`)
-                        }
-                    />
-                );
-            case "question":
-                return <QuestionView />;
-            default:
-                return null;
         }
     };
 
@@ -602,7 +552,84 @@ Notes (incorporating context where relevant):
                     </div>
                 </div>
 
-                {renderTabContent()}
+                <div className="tab-content">
+                    {/* Transcript Tab */}
+                    <div
+                        id="notes-and-transcript"
+                        className="Panels"
+                        style={{
+                            display:
+                                activeTab === "transcript" ? "flex" : "none",
+                        }}
+                    >
+                        <div id="notes-text-box-wrapper" className="NotesPanel">
+                            <h2>Generated Notes</h2>
+                            <ReactQuill
+                                id="notes-text-box"
+                                theme="bubble"
+                                value={notes}
+                                onChange={setNotes}
+                            />
+                        </div>
+                        <div
+                            id="transcript-text-box-wrapper"
+                            className="TranscriptPanel"
+                        >
+                            <h2>Live Transcript</h2>
+                            <textarea value={transcript} readOnly rows={15} />
+                        </div>
+                    </div>
+
+                    {/* Materials Tab */}
+                    <div
+                        style={{
+                            display:
+                                activeTab === "materials" ? "block" : "none",
+                        }}
+                    >
+                        <MaterialsManager
+                            onMaterialsUpdated={() =>
+                                setStatus("Materials updated")
+                            }
+                        />
+                    </div>
+
+                    {/* Concepts Tab */}
+                    <div
+                        style={{
+                            display:
+                                activeTab === "concepts" ? "block" : "none",
+                        }}
+                    >
+                        <ConceptMap concepts={concepts} />
+                    </div>
+
+                    {/* Quiz Tab */}
+                    <div
+                        style={{
+                            display: activeTab === "quiz" ? "block" : "none",
+                        }}
+                    >
+                        <QuizView
+                            quiz={quiz}
+                            onQuizComplete={(score) =>
+                                setStatus(
+                                    `Quiz completed with score: ${score}%`
+                                )
+                            }
+                        />
+                    </div>
+
+                    {/* Question Tab */}
+                    <div
+                        style={{
+                            display:
+                                activeTab === "question" ? "block" : "none",
+                        }}
+                    >
+                        <QuestionView />
+                    </div>
+                </div>
             </main>
 
             {isSettingsOpen && (
