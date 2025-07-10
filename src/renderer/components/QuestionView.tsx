@@ -1,28 +1,26 @@
 import React, { useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { LLMSessionInterface, requestLLMSession } from "../utils/llm";
+import clsx from "clsx";
 
-interface QuestionViewProps {
-    llmPath: string | undefined;
-}
-
-interface AnswerBoxProps {
+interface AnswerBoxInfo {
     question: string;
     answer: string;
 }
 
-function AnswerBox({ question, answer }: AnswerBoxProps) {
+interface AnswerBoxProps extends AnswerBoxInfo {
+    isGenerating?: boolean;
+}
+
+function AnswerBox({ question, answer, isGenerating = false }: AnswerBoxProps) {
     return (
         <div>
-            <p>
-                <b>Q: </b>
-                {question}
-            </p>
-            <p>
-                <b>A: </b>
-                {answer}
-            </p>
-            <hr />
+            <div className="flex flex-row-reverse">
+                <p className="m-2 inline-block bg-sky-200 rounded-2xl px-4 py-2">
+                    {question}
+                </p>
+            </div>
+            <p className="m-2 px-6 py-2">{answer}</p>
         </div>
     );
 }
@@ -30,33 +28,72 @@ function AnswerBox({ question, answer }: AnswerBoxProps) {
 export default function QuestionView() {
     const [questionPrompt, setQuestionPrompt] = useState<string>("");
     const [answers, setAnswers] = useState<
-        { key: string; props: AnswerBoxProps }[]
+        { key: string; info: AnswerBoxInfo }[]
     >([]);
     const [latestAnswer, setLatestAnswer] = useState<{
         done: boolean;
-        props: AnswerBoxProps | undefined;
-    }>({ done: false, props: undefined });
+        info: AnswerBoxInfo | undefined;
+    }>({
+        done: false,
+        info: undefined,
+    });
 
     const llmSession = useRef<LLMSessionInterface>(null);
+
+    // Autoscroll logic:
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const wasAtBottom = useRef<boolean>(true);
+
+    const isAtBottom = () => {
+        const container = scrollContainerRef.current;
+        if (!container) return true;
+
+        const { scrollTop, scrollHeight, clientHeight } = container;
+        return scrollTop + clientHeight >= scrollHeight - 10; // 10px tolerance
+    };
+
+    const autoScrollIfNeeded = () => {
+        if (wasAtBottom.current && scrollContainerRef.current) {
+            const container = scrollContainerRef.current;
+            container.scrollTop = container.scrollHeight;
+        }
+    };
+
+    useEffect(() => {
+        const container = scrollContainerRef.current;
+        if (!container) return;
+
+        const handleScroll = () => {
+            wasAtBottom.current = isAtBottom();
+        };
+
+        container.addEventListener("scroll", handleScroll);
+        return () => container.removeEventListener("scroll", handleScroll);
+    }, []);
+
+    useEffect(() => {
+        autoScrollIfNeeded();
+    }, [latestAnswer]);
+
     function getLLMSession() {
         if (llmSession.current) return llmSession.current;
-        // console.log("Creating session!");
+        console.log("[QuestionView] Creating LLM session");
         const session = requestLLMSession((chunk: string) => {
             // console.log("QuestionView received chunk ", chunk);
             if (chunk)
-                setLatestAnswer(({ props }) => ({
+                setLatestAnswer(({ info }) => ({
                     done: false,
-                    props: props && {
-                        ...props,
-                        answer: props.answer + chunk,
+                    info: info && {
+                        ...info,
+                        answer: info.answer + chunk,
                     },
                 }));
-            else setLatestAnswer(({ props }) => ({ done: true, props }));
+            else setLatestAnswer(({ info }) => ({ done: true, info }));
         });
         llmSession.current = session;
         return session;
     }
-    void getLLMSession();
+    void getLLMSession(); // For now, don't retrieve session
     function handleDeleteSession() {
         if (llmSession.current) {
             llmSession.current.delete_session();
@@ -74,39 +111,65 @@ export default function QuestionView() {
                     "Submitted question but latestAnswer is defined. User should not have been allowed to submit a prompt without the previous prompt finishing."
                 );
             setQuestionPrompt("");
-            if (latestAnswer.props)
-                setAnswers(answers => [...answers, {key: uuidv4(), props: latestAnswer.props!}]);
-            setLatestAnswer({ done: false, props: {question: questionPrompt, answer: "" }});
+            if (latestAnswer.info)
+                setAnswers((answers) => [
+                    ...answers,
+                    { key: uuidv4(), info: latestAnswer.info! },
+                ]);
+            setLatestAnswer({
+                done: false,
+                info: { question: questionPrompt, answer: "" },
+            });
             getLLMSession().prompt(questionPrompt);
         }
     };
 
     return (
-        <div id="question-wrapper">
-            <h1>Ask questions</h1>
+        <div className="px-12 w-full h-full">
+            <div className="flex flex-col h-full">
+                <h1 className="text-center font-bold text-3xl mb-2">
+                    Ask questions
+                </h1>
+                <div
+                    ref={scrollContainerRef}
+                    className="bg-white border-2 border-gray-300 rounded-md p-1 pb-24 my-2 grow overflow-y-auto"
+                >
+                    {answers.map(({ key, info }) => (
+                        <AnswerBox key={key} {...info} />
+                    ))}
+                    {latestAnswer.info && (
+                        <AnswerBox
+                            {...latestAnswer.info}
+                            isGenerating={!latestAnswer.done}
+                        />
+                    )}
+                </div>
+            </div>
             <form
-                id="question-input-wrapper"
+                className="absolute bottom-16 left-24 right-24 z-10 bg-white border border-gray-300 rounded-lg shadow-lg flex flex-row overflow-hidden"
                 onSubmit={(e) => onSubmitQuestion(e)}
             >
                 <input
-                    id="question-prompt"
+                    className={clsx(
+                        "flex-1 px-4 py-3 border-none outline-none bg-transparent",
+                        "placeholder-gray-400 text-gray-700"
+                    )}
                     type="text"
+                    placeholder="Ask a question..."
                     value={questionPrompt}
                     onChange={(e) => setQuestionPrompt(e.target.value)}
                 />
                 <input
-                    id="question-submit"
+                    className={clsx(
+                        "px-6 py-3 bg-blue-500 text-white font-medium transition-colors",
+                        "hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2",
+                        "disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed"
+                    )}
                     type="submit"
-                    disabled={!latestAnswer.done}
-                    value={"Enter"}
+                    value="Ask"
+                    disabled={questionPrompt === "" || !latestAnswer.done}
                 />
             </form>
-            <div id="question-answers-wrapper">
-                {answers.map(({ key, props }) => (
-                    <AnswerBox key={key} {...props} />
-                ))}
-                {latestAnswer.props && <AnswerBox {...latestAnswer.props} />}
-            </div>
         </div>
     );
 }

@@ -31,8 +31,10 @@
     "@llamaindex/env": "^0.1.30",
     "@llamaindex/ollama": "^0.1.12",
     "@llamaindex/readers": "^3.1.10",
+    "@tailwindcss/vite": "^4.1.11",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
+    "clsx": "^2.1.1",
     "d3": "^7.9.0",
     "electron": "^35.1.5",
     "electron-vite": "^3.1.0",
@@ -41,6 +43,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-quill-new": "^3.4.6",
+    "tailwindcss": "^4.1.11",
     "tinymce": "^7.8.0",
     "typescript": "^5.8.3",
     "uuid": "^11.1.0"

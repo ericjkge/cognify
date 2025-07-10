@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
+
 import "./styles/App.css"; // Basic styling
+
 import MaterialsManager from "./components/MaterialsManager";
 import ConceptMap from "./components/ConceptMap";
 import QuizView from "./components/QuizView";
@@ -10,6 +12,7 @@ import "react-quill-new/dist/quill.bubble.css";
 import QuestionView from "./components/QuestionView";
 import { ipcRenderer } from "electron";
 import { requestLLMCompletion } from "./utils/llm";
+import clsx from "clsx";
 
 // Define the API shape based on preload script
 declare global {
@@ -556,11 +559,7 @@ Notes (incorporating context where relevant):
                     {/* Transcript Tab */}
                     <div
                         id="notes-and-transcript"
-                        className="Panels"
-                        style={{
-                            display:
-                                activeTab === "transcript" ? "flex" : "none",
-                        }}
+                        className={activeTab === "transcript" ? "Panels flex flex-row w-full h-full" : "hidden"}
                     >
                         <div id="notes-text-box-wrapper" className="NotesPanel">
                             <h2>Generated Notes</h2>
@@ -582,10 +581,7 @@ Notes (incorporating context where relevant):
 
                     {/* Materials Tab */}
                     <div
-                        style={{
-                            display:
-                                activeTab === "materials" ? "block" : "none",
-                        }}
+                        className={clsx({ "hidden": activeTab !== "materials" })}
                     >
                         <MaterialsManager
                             onMaterialsUpdated={() =>
@@ -595,21 +591,12 @@ Notes (incorporating context where relevant):
                     </div>
 
                     {/* Concepts Tab */}
-                    <div
-                        style={{
-                            display:
-                                activeTab === "concepts" ? "block" : "none",
-                        }}
-                    >
+                    <div className={clsx({ "hidden": activeTab !== "concepts" })}>
                         <ConceptMap concepts={concepts} />
                     </div>
 
                     {/* Quiz Tab */}
-                    <div
-                        style={{
-                            display: activeTab === "quiz" ? "block" : "none",
-                        }}
-                    >
+                    <div className={clsx({ "hidden": activeTab !== "quiz" })}>
                         <QuizView
                             quiz={quiz}
                             onQuizComplete={(score) =>
@@ -622,10 +609,10 @@ Notes (incorporating context where relevant):
 
                     {/* Question Tab */}
                     <div
-                        style={{
-                            display:
-                                activeTab === "question" ? "block" : "none",
-                        }}
+                        className={clsx([
+                            "h-full",
+                            { hidden: activeTab !== "question" },
+                        ])}
                     >
                         <QuestionView />
                     </div>
