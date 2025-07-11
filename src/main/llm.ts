@@ -194,7 +194,7 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                 );
             }
 
-            // Build enhanced prompt
+            // Build enhanced prompt (use function calling here instead)
             const enhancedPrompt = contextText
                 ? `You are a helpful assistant. The following context is from the user's documents. Use it *only if* it helps answer the user's question — otherwise, ignore it and rely on your own knowledge. Do *not* mention the context unless you use it.
                 
