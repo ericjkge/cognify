@@ -4,7 +4,7 @@ import {
     MetadataMode,
     storageContextFromDefaults,
 } from 'llamaindex';
-import { OllamaEmbedding } from "@llamaindex/ollama";
+import { HuggingFaceEmbedding } from "@llamaindex/huggingface";
 import { SimpleDirectoryReader } from '@llamaindex/readers/directory';
 import { TextFileReader } from '@llamaindex/readers/text';
 import { PDFReader } from '@llamaindex/readers/pdf';
@@ -29,12 +29,9 @@ export async function initializeRag() {
         await fs.mkdir(persistDir, { recursive: true });
         
         // Set embedding model globally
-        Settings.embedModel = new OllamaEmbedding({
-            model: "nomic-embed-text",
-            config: {
-              host: "http://localhost:11434"  // Local Ollama instance
-            }
-        }) as any; // Type assertion to bypass type mismatch
+        Settings.embedModel = new HuggingFaceEmbedding({
+            modelType: "sentence-transformers/all-MiniLM-L6-v2"
+        });
 
         // Create storage context (automatically loads existing data if present)
         storageContext = await storageContextFromDefaults({

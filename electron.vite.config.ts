@@ -3,11 +3,18 @@ import { builtinModules } from 'node:module';
 import react from "@vitejs/plugin-react";
 import { resolve } from "path";
 
-// External modules copied from node-llama-cpp example. Not clear if lifecycle-utils is necessary
-const electronExternalModules = ["node-llama-cpp", "lifecycle-utils"];
+// External modules that should not be bundled
+const electronExternalModules = [
+    "node-llama-cpp",
+    "onnxruntime-node",
+    "@llamaindex/huggingface"
+];
 
 export default defineConfig({
     main: {
+        plugins: [
+            externalizeDepsPlugin()
+        ],
         build: {
             rollupOptions: {
                 external: electronExternalModules,
