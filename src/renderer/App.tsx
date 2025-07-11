@@ -13,6 +13,8 @@ import QuestionView from "./components/QuestionView";
 import { ipcRenderer } from "electron";
 import { requestLLMCompletion } from "./utils/llm";
 import clsx from "clsx";
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 
 // Define the API shape based on preload script
 declare global {
@@ -80,7 +82,7 @@ function App() {
 
     // Basic transcript and recording state
     const [isRecording, setIsRecording] = useState(false);
-    const [transcript, setTranscript] = useState<string>();
+    const [transcript, setTranscript] = useState<string>("Welcome to 18.01, introduction to physics in mechanics. We'll begin by talking about Newton's laws of motion. Newton's first law is the law of inertia.");
     const [notes, setNotes] = useState("Default contents of editor");
     const [generateNotesAbortFn, setGenerateNotesAbortFn] = useState<
         null | (() => void)
@@ -253,13 +255,6 @@ function App() {
     };
 
     // --- Note Generation ---
-    const formatNotes = (notes: string) => {
-        notes = notes.replaceAll(/\r?\n/g, "<br />");
-        // notes = notes.replaceAll(/\*\*([^\*]+)\*\*/g, (_match, p1) => `<i>${p1}</i>`);
-        // notes = notes.replaceAll(/\*([^\*]+)\*/g, (_match, p1) => `<i>${p1}</i>`);
-
-        return notes;
-    };
 
     const handleGenerateNotes = async () => {
         if (!transcript) {
@@ -273,27 +268,44 @@ function App() {
 
         setStatus("Generating Notes...");
 
-        const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format. Highlight key concepts, definitions, and formulas.
+        const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format.
+
+Some instructions:
+ * Be as concise as possible and only include the most important information.
+ * Include content based on only the transcript and not your external knowledge.
+ * Do not include an explanation.
 
 Lecture Transcript:
 ---
 ${transcript}
 ---
 
-Output only the notes and no additional text. Please be as concise as possible and only include the most imporatant information.
-Notes (incorporating context where relevant):
+<think></think>
+
+Notes:
 `;
 
         let generatedNotes = "";
         const abortFn = requestLLMCompletion(prompt, (chunk: string) => {
             console.log(`App.tsx received ${chunk}`);
             if (!chunk) {
-                console.log("full notes:", generatedNotes);
+                // console.log("full notes:", generatedNotes);
                 setGenerateNotesAbortFn(null);
+                setStatus("Done");
                 return;
             }
             generatedNotes += chunk;
-            setNotes(formatNotes(generatedNotes));
+            const parsedResult = marked.parse(
+                generatedNotes.replace(
+                    /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]/,
+                    ""
+                ) // see https://marked.js.org/
+            );
+            if (parsedResult instanceof Promise)
+                parsedResult.then(parsedStr => setNotes(DOMPurify.sanitize(parsedStr)));
+            else
+                setNotes(parsedResult);
+        }, {
         });
         setGenerateNotesAbortFn((_) => abortFn);
 
@@ -558,11 +570,14 @@ Notes (incorporating context where relevant):
                 <div className="tab-content">
                     {/* Transcript Tab */}
                     <div
-                        id="notes-and-transcript"
-                        className={activeTab === "transcript" ? "Panels flex flex-row w-full h-full" : "hidden"}
+                        className={
+                            activeTab === "transcript"
+                                ? "Panels flex flex-row w-full h-full gap-4"
+                                : "hidden"
+                        }
                     >
                         <div id="notes-text-box-wrapper" className="NotesPanel">
-                            <h2>Generated Notes</h2>
+                            <h2 className="text-center">Generated Notes</h2>
                             <ReactQuill
                                 id="notes-text-box"
                                 theme="bubble"
@@ -574,14 +589,14 @@ Notes (incorporating context where relevant):
                             id="transcript-text-box-wrapper"
                             className="TranscriptPanel"
                         >
-                            <h2>Live Transcript</h2>
-                            <textarea value={transcript} readOnly rows={15} />
+                            <h2 className="text-center">Live Transcript</h2>
+                            <textarea className="border focus:outline-none w-full mt-2 p-2" value={transcript} readOnly rows={15} />
                         </div>
                     </div>
 
                     {/* Materials Tab */}
                     <div
-                        className={clsx({ "hidden": activeTab !== "materials" })}
+                        className={clsx({ hidden: activeTab !== "materials" })}
                     >
                         <MaterialsManager
                             onMaterialsUpdated={() =>
@@ -591,12 +606,12 @@ Notes (incorporating context where relevant):
                     </div>
 
                     {/* Concepts Tab */}
-                    <div className={clsx({ "hidden": activeTab !== "concepts" })}>
+                    <div className={clsx({ hidden: activeTab !== "concepts" })}>
                         <ConceptMap concepts={concepts} />
                     </div>
 
                     {/* Quiz Tab */}
-                    <div className={clsx({ "hidden": activeTab !== "quiz" })}>
+                    <div className={clsx({ hidden: activeTab !== "quiz" })}>
                         <QuizView
                             quiz={quiz}
                             onQuizComplete={(score) =>
