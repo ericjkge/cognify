@@ -1,5 +1,15 @@
-import React, { useState } from 'react';
-import { FileUp, FolderUp, RefreshCw } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { FileUp, FolderUp, RefreshCw, FileText, Folder } from 'lucide-react';
+
+interface IndexedDoc {
+  id: string;
+  name: string;
+  path: string;
+  type: 'file' | 'folder';
+  extension: string;
+  indexedAt: string;
+  chunks: number;
+}
 
 interface MaterialsManagerProps {
   onMaterialsUpdated?: () => void; // Optional callback when materials are updated
@@ -13,6 +23,23 @@ const MaterialsManager: React.FC<MaterialsManagerProps> = ({ onMaterialsUpdated 
   const [query, setQuery] = useState('');
   const [retrievalResults, setRetrievalResults] = useState<any[]>([]);
   const [retrievalStatus, setRetrievalStatus] = useState('');
+  const [indexedDocs, setIndexedDocs] = useState<IndexedDoc[]>([]);
+
+  // Fetch indexed documents
+  const fetchIndexedDocs = async () => {
+    try {
+      const docs = await window.api.getIndexedDocuments();
+      // Sort by indexedAt descending
+      docs.sort((a: IndexedDoc, b: IndexedDoc) => b.indexedAt.localeCompare(a.indexedAt));
+      setIndexedDocs(docs);
+    } catch {
+      setIndexedDocs([]);
+    }
+  };
+
+  useEffect(() => {
+    fetchIndexedDocs();
+  }, []);
 
   const handleSelectFile = async () => {
     try {
@@ -54,7 +81,7 @@ const MaterialsManager: React.FC<MaterialsManagerProps> = ({ onMaterialsUpdated 
       
       setIndexedChunks(chunks);
       setIndexingStatus(`Successfully indexed ${chunks} chunks from ${selectedFile}`);
-      
+      await fetchIndexedDocs(); // Refresh list after indexing
       if (onMaterialsUpdated) {
         onMaterialsUpdated();
       }
@@ -121,7 +148,28 @@ const MaterialsManager: React.FC<MaterialsManagerProps> = ({ onMaterialsUpdated 
           </span>
         </button>
       </div>
-      
+
+      {/* Indexed Documents List */}
+      <div className="indexed-documents-section">
+        <h3 className="indexed-documents-title">Indexed Documents</h3>
+        {indexedDocs.length === 0 ? (
+          <div className="indexed-documents-empty">No documents indexed yet.</div>
+        ) : (
+          <ul className="indexed-documents-list">
+            {indexedDocs.map(doc => (
+              <li className="material-button indexed-doc-button" key={doc.id}>
+                {doc.type === 'file' ? (
+                  <FileText className="doc-icon" size={18} />
+                ) : (
+                  <Folder className="doc-icon" size={18} />
+                )}
+                <span className="doc-name">{doc.name}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       <div className="status-display">
         <p>Status: {indexingStatus}</p>
         {indexedChunks > 0 && (

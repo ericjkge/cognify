@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('api', {
   indexDocument: (filePath: string): Promise<number> => {
     return ipcRenderer.invoke('index-document', filePath);
   },
+  getIndexedDocuments: () => ipcRenderer.invoke('get-indexed-documents'),
 
   // --- Concept Functions ---
   extractConcepts: (text: string, sessionId: string): Promise<any[]> => {

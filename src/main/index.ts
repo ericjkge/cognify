@@ -216,6 +216,11 @@ const createWindow = () => {
         }
     );
 
+    ipcMain.handle("get-indexed-documents", async () => {
+        const { getIndexedDocuments } = await import("./rag");
+        return await getIndexedDocuments();
+    });
+
     // Prepare questions
     prepareQuestion(mainWindow);
 
