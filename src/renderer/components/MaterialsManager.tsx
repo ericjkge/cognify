@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { FileUp, FolderUp, RefreshCw } from 'lucide-react';
 
 interface MaterialsManagerProps {
   onMaterialsUpdated?: () => void; // Optional callback when materials are updated
@@ -82,20 +83,42 @@ const MaterialsManager: React.FC<MaterialsManagerProps> = ({ onMaterialsUpdated 
   };
 
   return (
-    <div className="MaterialsManager">
-      <h2>Study Materials</h2>
-      <div className="MaterialsControls">
-        <button onClick={handleSelectFile} disabled={isIndexing}>
-          Select File
-        </button>
-        <button onClick={handleSelectFolder} disabled={isIndexing}>
-          Select Folder
-        </button>
+    <div className="materials-manager">
+      <div className="materials-header">
+        <h2>Study Materials</h2>
+        <p className="materials-description">
+          Upload files or folders to use as reference materials for your learning sessions
+        </p>
+      </div>
+
+      <div className="materials-actions">
         <button 
+          className="material-button primary"
+          onClick={handleSelectFile} 
+          disabled={isIndexing}
+        >
+          <FileUp className="button-icon" size={18} />
+          <span className="button-text">Select File</span>
+        </button>
+        
+        <button 
+          className="material-button secondary"
+          onClick={handleSelectFolder} 
+          disabled={isIndexing}
+        >
+          <FolderUp className="button-icon" size={18} />
+          <span className="button-text">Select Folder</span>
+        </button>
+        
+        <button 
+          className="material-button accent"
           onClick={handleIndexDocument} 
           disabled={isIndexing || !selectedFile}
         >
-          {isIndexing ? 'Indexing...' : 'Index Material'}
+          <RefreshCw className={`button-icon ${isIndexing ? 'spinning' : ''}`} size={18} />
+          <span className="button-text">
+            {isIndexing ? 'Indexing...' : 'Index Materials'}
+          </span>
         </button>
       </div>
       

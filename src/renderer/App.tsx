@@ -33,6 +33,7 @@ declare global {
             selectMaterialFolder: () => Promise<string | null>;
             selectMaterialFile: () => Promise<string | null>;
             indexDocument: (filePath: string) => Promise<number>;
+            retrieveContext: (query: string, topK?: number) => Promise<any[]>;
 
             // Concept Functions
             extractConcepts: (
@@ -80,7 +81,7 @@ function App() {
 
     // Basic transcript and recording state
     const [isRecording, setIsRecording] = useState(false);
-    const [transcript, setTranscript] = useState<string>();
+    const [transcript, setTranscript] = useState<string>("");
     const [notes, setNotes] = useState("Default contents of editor");
     const [generateNotesAbortFn, setGenerateNotesAbortFn] = useState<
         null | (() => void)
@@ -212,7 +213,7 @@ function App() {
 
         console.log("Setting up transcript listener");
         const removeListener = window.api.onTranscriptUpdate((segment) => {
-            setTranscript((prev) => prev + segment + " "); // Append segment
+            setTranscript((prev) => (prev || "") + segment + " "); // Append segment
         });
 
         // Cleanup listener when component unmounts
