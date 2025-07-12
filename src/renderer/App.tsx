@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
+
 import "./styles/App.css"; // Basic styling
+
 import MaterialsManager from "./components/MaterialsManager";
-import ConceptMap from "./components/ConceptMap";
-import QuizView from "./components/QuizView";
 import SettingsView from "./components/SettingsView";
 import { Concept, Quiz, AppSettings } from "../shared/types";
 import ReactQuill from "react-quill-new";
@@ -10,6 +10,10 @@ import "react-quill-new/dist/quill.bubble.css";
 import QuestionView from "./components/QuestionView";
 import { ipcRenderer } from "electron";
 import { requestLLMCompletion } from "./utils/llm";
+import clsx from "clsx";
+import { NotebookPen, Library, MessageSquare, Captions, Mic, Settings } from 'lucide-react';
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 
 // Define the API shape based on preload script
 declare global {
@@ -30,6 +34,8 @@ declare global {
             selectMaterialFolder: () => Promise<string | null>;
             selectMaterialFile: () => Promise<string | null>;
             indexDocument: (filePath: string) => Promise<number>;
+            retrieveContext: (query: string, topK?: number) => Promise<any[]>;
+            getIndexedDocuments: () => Promise<any[]>;
 
             // Concept Functions
             extractConcepts: (
@@ -78,7 +84,7 @@ function App() {
     // Basic transcript and recording state
     const [isRecording, setIsRecording] = useState(false);
     const [transcript, setTranscript] = useState<string>("");
-    const [notes, setNotes] = useState("Default contents of editor");
+    const [notes, setNotes] = useState("Waiting to generate notes...");
     const [generateNotesAbortFn, setGenerateNotesAbortFn] = useState<
         null | (() => void)
     >(null);
@@ -180,12 +186,12 @@ function App() {
                     setActiveTab("materials");
                 } else if (event.key === "3") {
                     event.preventDefault();
-                    setActiveTab("concepts");
-                } else if (event.key === "4") {
-                    event.preventDefault();
-                    setActiveTab("quiz");
-                } else if (event.key === "5") {
-                    event.preventDefault();
+                //     setActiveTab("concepts");
+                // } else if (event.key === "4") {
+                //     event.preventDefault();
+                //     setActiveTab("quiz");
+                // } else if (event.key === "5") {
+                //     event.preventDefault();
                     setActiveTab("question");
                 }
             }
@@ -209,7 +215,7 @@ function App() {
 
         console.log("Setting up transcript listener");
         const removeListener = window.api.onTranscriptUpdate((segment) => {
-            setTranscript((prev) => prev + segment + " "); // Append segment
+            setTranscript((prev) => (prev || "") + segment + " "); // Append segment
         });
 
         // Cleanup listener when component unmounts
@@ -250,13 +256,6 @@ function App() {
     };
 
     // --- Note Generation ---
-    const formatNotes = (notes: string) => {
-        notes = notes.replaceAll(/\r?\n/g, "<br />");
-        // notes = notes.replaceAll(/\*\*([^\*]+)\*\*/g, (_match, p1) => `<i>${p1}</i>`);
-        // notes = notes.replaceAll(/\*([^\*]+)\*/g, (_match, p1) => `<i>${p1}</i>`);
-
-        return notes;
-    };
 
     const handleGenerateNotes = async () => {
         if (!transcript) {
@@ -270,29 +269,46 @@ function App() {
 
         setStatus("Generating Notes...");
 
-        const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format. Highlight key concepts, definitions, and formulas.
+        const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format.
+
+Some instructions:
+ * Be as concise as possible and only include the most important information.
+ * Include content based on only the transcript and not your external knowledge.
+ * Do not include an explanation.
 
 Lecture Transcript:
 ---
 ${transcript}
 ---
 
-Output only the notes and no additional text. Please be as concise as possible and only include the most imporatant information.
-Notes (incorporating context where relevant):
+<think></think>
+
+Notes:
 `;
 
         let generatedNotes = "";
         const abortFn = requestLLMCompletion(prompt, (chunk: string) => {
             console.log(`App.tsx received ${chunk}`);
             if (!chunk) {
-                console.log("full notes:", generatedNotes);
+                // console.log("full notes:", generatedNotes);
                 setGenerateNotesAbortFn(null);
+                setStatus("Done");
                 return;
             }
             generatedNotes += chunk;
-            setNotes(formatNotes(generatedNotes));
+            const parsedResult = marked.parse(
+                generatedNotes.replace(
+                    /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]/,
+                    ""
+                ) // see https://marked.js.org/
+            );
+            if (parsedResult instanceof Promise)
+                parsedResult.then(parsedStr => setNotes(DOMPurify.sanitize(parsedStr)));
+            else
+                setNotes(parsedResult);
+        }, {
         });
-        setGenerateNotesAbortFn(abortFn);
+        setGenerateNotesAbortFn((_) => abortFn);
 
         return;
 
@@ -316,6 +332,7 @@ Notes (incorporating context where relevant):
     };
 
     const handleGenerateNotesAbort = () => {
+        console.log("what is", generateNotesAbortFn);
         if (generateNotesAbortFn) generateNotesAbortFn();
         setGenerateNotesAbortFn(null);
     };
@@ -362,7 +379,7 @@ Notes (incorporating context where relevant):
         setStatus("Extracting concepts...");
         try {
             // Use notes if available, otherwise use transcript
-            const sourceText = notes || transcript;
+            const sourceText = notes || transcript || "";
             const extractedConcepts = await window.api.extractConcepts(
                 sourceText,
                 sessionId
@@ -396,7 +413,7 @@ Notes (incorporating context where relevant):
         setStatus("Generating quiz...");
         try {
             // Use notes if available, otherwise use transcript
-            const sourceText = notes || transcript;
+            const sourceText = notes || transcript || "";
 
             // Extract concept terms for focus
             const focusConcepts =
@@ -421,111 +438,35 @@ Notes (incorporating context where relevant):
         }
     };
 
-    // --- Tab Navigation ---
-    const renderTabContent = () => {
-        switch (activeTab) {
-            case "transcript":
-                return (
-                    <div id="notes-and-transcript" className="Panels">
-                        <div id="notes-text-box-wrapper" className="NotesPanel">
-                            <h2>Generated Notes</h2>
-                            <ReactQuill
-                                id="notes-text-box"
-                                theme="bubble"
-                                value={notes}
-                                onChange={setNotes}
-                            />
-                        </div>
-                        <div
-                            id="transcript-text-box-wrapper"
-                            className="TranscriptPanel"
-                        >
-                            <h2>Live Transcript</h2>
-                            <textarea value={transcript} readOnly rows={15} />
-                        </div>
-                    </div>
-                );
-            case "materials":
-                return (
-                    <MaterialsManager
-                        onMaterialsUpdated={() =>
-                            setStatus("Materials updated")
-                        }
-                    />
-                );
-            case "concepts":
-                return <ConceptMap concepts={concepts} />;
-            case "quiz":
-                return (
-                    <QuizView
-                        quiz={quiz}
-                        onQuizComplete={(score) =>
-                            setStatus(`Quiz completed with score: ${score}%`)
-                        }
-                    />
-                );
-            case "question":
-                return <QuestionView llmPath={settings.llmModelPath} />;
-            default:
-                return null;
-        }
-    };
-
     // --- App Header/Navigation ---
     const renderAppHeader = () => {
         return (
             <header className="app-header">
                 <div className="logo-section">
-                    <h1>Cognify</h1>
+                    <h1 className="cognify-logo">Cognify</h1>
                 </div>
 
                 <nav className="main-nav">
                     <ul>
-                        <li
-                            className={
-                                activeTab === "transcript" ? "active" : ""
-                            }
-                        >
-                            <button onClick={() => setActiveTab("transcript")}>
-                                <span className="nav-icon">📝</span>
+                        <li className={activeTab === "transcript" ? "active" : ""}>
+                            <button onClick={() => setActiveTab("transcript")}> 
+                                <span className="nav-icon"><Captions size={18} /></span>
                                 <span className="nav-text">Transcript</span>
                                 <span className="shortcut">⌘1</span>
                             </button>
                         </li>
-                        <li
-                            className={
-                                activeTab === "materials" ? "active" : ""
-                            }
-                        >
-                            <button onClick={() => setActiveTab("materials")}>
-                                <span className="nav-icon">📚</span>
+                        <li className={activeTab === "materials" ? "active" : ""}>
+                            <button onClick={() => setActiveTab("materials")}> 
+                                <span className="nav-icon"><Library size={18} /></span>
                                 <span className="nav-text">Materials</span>
                                 <span className="shortcut">⌘2</span>
                             </button>
                         </li>
-                        <li
-                            className={activeTab === "concepts" ? "active" : ""}
-                        >
-                            <button onClick={() => setActiveTab("concepts")}>
-                                <span className="nav-icon">🧠</span>
-                                <span className="nav-text">Concepts</span>
-                                <span className="shortcut">⌘3</span>
-                            </button>
-                        </li>
-                        <li className={activeTab === "quiz" ? "active" : ""}>
-                            <button onClick={() => setActiveTab("quiz")}>
-                                <span className="nav-icon">❓</span>
-                                <span className="nav-text">Quiz</span>
-                                <span className="shortcut">⌘4</span>
-                            </button>
-                        </li>
-                        <li
-                            className={activeTab === "question" ? "active" : ""}
-                        >
-                            <button onClick={() => setActiveTab("question")}>
-                                <span className="nav-icon">❓</span>
+                        <li className={activeTab === "question" ? "active" : ""}>
+                            <button onClick={() => setActiveTab("question")}> 
+                                <span className="nav-icon"><MessageSquare size={18} /></span>
                                 <span className="nav-text">Questions</span>
-                                <span className="shortcut">⌘5</span>
+                                <span className="shortcut">⌘3</span>
                             </button>
                         </li>
                     </ul>
@@ -537,10 +478,58 @@ Notes (incorporating context where relevant):
                         onClick={() => setIsSettingsOpen(true)}
                         title="Settings (⌘,)"
                     >
-                        ⚙️
+                        <Settings size={20} />
                     </button>
                 </div>
             </header>
+        );
+    };
+
+    // --- Controls for Transcript Tab ---
+    const renderTranscriptControls = () => {
+        if (activeTab !== "transcript") return <div className="controls" />;
+        return (
+            <div className="controls">
+                {!isRecording ? (
+                    <button
+                        className="material-button primary"
+                        onClick={startRecording}
+                        title="Start Recording (⌘R)"
+                    >
+                        <Mic className="button-icon" size={18} />
+                        Record
+                    </button>
+                ) : (
+                    <button
+                        className="material-button primary"
+                        onClick={stopRecording}
+                        title="Stop Recording (⌘R)"
+                    >
+                        <Mic className="button-icon" size={18} />
+                        Stop
+                    </button>
+                )}
+                {generateNotesAbortFn === null ? (
+                    <button
+                        className="material-button accent"
+                        onClick={handleGenerateNotes}
+                        disabled={isRecording || !transcript}
+                        title="Generate Notes (⌘G)"
+                    >
+                        <NotebookPen className="button-icon" size={18} />
+                        Generate Notes
+                    </button>
+                ) : (
+                    <button
+                        className="material-button accent"
+                        onClick={handleGenerateNotesAbort}
+                        title="Abort Notes Generation"
+                    >
+                        <NotebookPen className="button-icon" size={18} />
+                        Abort Notes
+                    </button>
+                )}
+            </div>
         );
     };
 
@@ -550,58 +539,66 @@ Notes (incorporating context where relevant):
 
             <main className="app-main">
                 <div className="status-bar">
-                    <div className="session-info">Session: {sessionId}</div>
-                    <div className="status-message">{status}</div>
-                    <div className="controls">
-                        {!isRecording ? (
-                            <button
-                                className="record-button"
-                                onClick={startRecording}
-                                title="Start Recording (⌘R)"
-                            >
-                                🎙️ Record
-                            </button>
-                        ) : (
-                            <button
-                                className="stop-button"
-                                onClick={stopRecording}
-                                title="Stop Recording (⌘R)"
-                            >
-                                ⏹️ Stop
-                            </button>
-                        )}
-
-                        <button
-                            className="save-button"
-                            onClick={handleSaveSession}
-                            disabled={!transcript && !notes}
-                            title="Save Session (⌘S)"
-                        >
-                            💾 Save
-                        </button>
-
-                        {generateNotesAbortFn === null ? (
-                            <button
-                                className="notes-button"
-                                onClick={handleGenerateNotes}
-                                disabled={isRecording || !transcript}
-                                title="Generate Notes (⌘G)"
-                            >
-                                📝 Generate Notes
-                            </button>
-                        ) : (
-                            <button
-                                className="notes-button"
-                                onClick={handleGenerateNotesAbort}
-                                title="Abort Notes Generation"
-                            >
-                                📝 Abort Notes Generation
-                            </button>
-                        )}
+                    <div className="session-status-group">
+                        <span className="session-info">Session: {sessionId}</span>
+                        <span className="status-message">Status: {status}</span>
                     </div>
+                    {renderTranscriptControls()}
                 </div>
 
-                {renderTabContent()}
+                <div className="tab-content">
+                    {/* Transcript Tab */}
+                    <div
+                        className={
+                            activeTab === "transcript"
+                                ? "transcript-panels"
+                                : "hidden"
+                        }
+                    >
+                        <div className="transcript-panel">
+                            <h2 className="transcript-panel-title">Generated Notes</h2>
+                            <ReactQuill
+                                className="transcript-quill"
+                                theme="bubble"
+                                value={notes}
+                                onChange={setNotes}
+                                placeholder="Waiting to generate notes..."
+                                readOnly={false}
+                            />
+                        </div>
+                        <div className="transcript-panel">
+                            <h2 className="transcript-panel-title">Live Transcript</h2>
+                            <ReactQuill
+                                className="transcript-quill"
+                                theme="bubble"
+                                value={transcript}
+                                readOnly={true}
+                                placeholder="Start recording to begin live transcription..."
+                            />
+                        </div>
+                    </div>
+
+                    {/* Materials Tab */}
+                    <div
+                        className={clsx({ hidden: activeTab !== "materials" })}
+                    >
+                        <MaterialsManager
+                            onMaterialsUpdated={() =>
+                                setStatus("Materials updated")
+                            }
+                        />
+                    </div>
+
+                    {/* Question Tab */}
+                    <div
+                        className={clsx([
+                            "h-full",
+                            { hidden: activeTab !== "question" },
+                        ])}
+                    >
+                        <QuestionView />
+                    </div>
+                </div>
             </main>
 
             {isSettingsOpen && (

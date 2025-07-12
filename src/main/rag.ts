@@ -58,6 +58,20 @@ export async function initializeRag() {
     }
 }
 
+// Helper: Write or update indexed_documents.json
+async function saveIndexedDocument(doc: any) {
+    const file = path.join(persistDir, 'indexed_documents.json');
+    let docs = [];
+    try {
+        const data = await fs.readFile(file, 'utf8');
+        docs = JSON.parse(data).documents || [];
+    } catch {}
+    // Remove any with same path (re-index)
+    docs = docs.filter((d: any) => d.path !== doc.path);
+    docs.push(doc);
+    await fs.writeFile(file, JSON.stringify({ documents: docs }, null, 2));
+}
+
 export async function indexDocument(filePath: string): Promise<number> {
     console.log(`RAG: Indexing document: ${filePath}`);
     try {
@@ -109,6 +123,21 @@ export async function indexDocument(filePath: string): Promise<number> {
             });
         }
 
+        // Save minimal info for UI
+        const statInfo = await fs.stat(filePath);
+        const isDir = statInfo.isDirectory();
+        const ext = isDir ? '' : path.extname(filePath).toLowerCase();
+        const docInfo = {
+            id: filePath + '_' + Date.now(),
+            name: path.basename(filePath),
+            path: filePath,
+            type: isDir ? 'folder' : 'file',
+            extension: ext,
+            indexedAt: new Date().toISOString(),
+            chunks: documents.length
+        };
+        await saveIndexedDocument(docInfo);
+
         // Persistence happens automatically with storageContextFromDefaults!
         console.log(`RAG: Successfully indexed and persisted ${documents.length} document(s) from ${filePath}`);
         return documents.length;
@@ -144,7 +173,18 @@ export async function retrieveContext(query: string, topK = 3): Promise<Document
     return documentChunks;
 }
 
-// Add function to clear storage (need to initialize first for persistDir and then reinitialize later on)
+// New: function to get indexed document info
+export async function getIndexedDocuments() {
+    try {
+        const file = path.join(persistDir, 'indexed_documents.json');
+        const data = await fs.readFile(file, 'utf8');
+        return JSON.parse(data).documents || [];
+    } catch {
+        return [];
+    }
+}
+
+// New: function to clear storage (need to initialize first for persistDir and then reinitialize later on)
 export async function clearStorage(): Promise<void> {
     try {
         await fs.rm(persistDir, { recursive: true, force: true });
@@ -157,7 +197,7 @@ export async function clearStorage(): Promise<void> {
     }
 }
 
-// Add function to get storage info
+// New: function to get storage info
 export async function getStorageInfo(): Promise<{
     storageDir: string;
     hasIndex: boolean;
