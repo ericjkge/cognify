@@ -172,7 +172,7 @@ button:disabled {
 .session-status-group {
     display: flex;
     align-items: center;
-    gap: 13rem;
+    gap: 1rem;
 }
 
 .session-info {
@@ -645,7 +645,9 @@ button:disabled {
 
 .transcript-quill {
     width: 100%;
-    min-height: 20em;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
     border: 1px solid gray;
     border-radius: 6px;
     background: white;
@@ -655,14 +657,18 @@ button:disabled {
     color: var(--text-color);
     box-sizing: border-box;
     outline: none;
+    margin-bottom: 0;
 }
 
 .transcript-quill .ql-editor {
-    min-height: 16em;
+    flex: 1;
+    min-height: 0;
     font-size: 1rem;
     font-family: inherit;
     color: var(--text-color);
     padding: 0;
+    display: flex;
+    flex-direction: column;
 }
 
 .transcript-quill:focus-within {
@@ -673,4 +679,30 @@ button:disabled {
     .transcript-panels {
         flex-direction: column;
     }
+}
+
+.question-panel {
+    background-color: var(--card-background);
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    box-shadow: var(--box-shadow);
+    padding: 1rem;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.question-panel-title {
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: var(--text-color);
+    margin: 0 0 1rem 0;
+    text-align: center;
+    padding-top: 0.5rem;
+}
+
+/* Remove box-shadow from user input bar in questions panel */
+.question-panel form {
+    box-shadow: none !important;
 }

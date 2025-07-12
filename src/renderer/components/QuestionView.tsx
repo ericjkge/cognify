@@ -125,25 +125,21 @@ export default function QuestionView() {
     };
 
     return (
-        <div className="px-12 w-full h-full">
-            <div className="flex flex-col h-full">
-                <h1 className="text-center font-bold text-3xl mb-2">
-                    Ask questions
-                </h1>
-                <div
-                    ref={scrollContainerRef}
-                    className="bg-white border-2 border-gray-300 rounded-md p-1 pb-24 my-2 grow overflow-y-auto"
-                >
-                    {answers.map(({ key, info }) => (
-                        <AnswerBox key={key} {...info} />
-                    ))}
-                    {latestAnswer.info && (
-                        <AnswerBox
-                            {...latestAnswer.info}
-                            isGenerating={!latestAnswer.done}
-                        />
-                    )}
-                </div>
+        <div className="question-panel">
+            <h2 className="question-panel-title">Ask Questions</h2>
+            <div
+                ref={scrollContainerRef}
+                className="bg-white border-2 border-gray-300 rounded-md p-1 pb-24 my-2 grow overflow-y-auto"
+            >
+                {answers.map(({ key, info }) => (
+                    <AnswerBox key={key} {...info} />
+                ))}
+                {latestAnswer.info && (
+                    <AnswerBox
+                        {...latestAnswer.info}
+                        isGenerating={!latestAnswer.done}
+                    />
+                )}
             </div>
             <form
                 className="absolute bottom-16 left-24 right-24 z-10 bg-white border border-gray-300 rounded-lg shadow-lg flex flex-row overflow-hidden"
