@@ -20,7 +20,15 @@ function AnswerBox({ question, answer, isGenerating = false }: AnswerBoxProps) {
                     {question}
                 </p>
             </div>
-            <p className="m-2 px-6 py-2">{answer}</p>
+            <div className="m-2 divx-6 py-2">
+                <p>{answer}</p>
+                {isGenerating && (
+                    <div className="flex justify-center-safe mt-2">
+                        <p className="ml-2 text-gray-500">Generating</p>
+                        <div className="animate-spin h-5 w-5 border-2 border-sky-500 rounded-full border-t-transparent align-middle ml-2"></div>
+                    </div>
+                )}
+            </div>
         </div>
     );
 }
@@ -52,11 +60,15 @@ export default function QuestionView() {
         return scrollTop + clientHeight >= scrollHeight - 10; // 10px tolerance
     };
 
-    const autoScrollIfNeeded = () => {
-        if (wasAtBottom.current && scrollContainerRef.current) {
+    const scrollToBottom = () => {
+        if (scrollContainerRef.current) {
             const container = scrollContainerRef.current;
             container.scrollTop = container.scrollHeight;
         }
+    };
+
+    const autoScrollIfNeeded = () => {
+        if (wasAtBottom.current) scrollToBottom();
     };
 
     useEffect(() => {
@@ -116,6 +128,9 @@ export default function QuestionView() {
                     ...answers,
                     { key: uuidv4(), info: latestAnswer.info! },
                 ]);
+
+            scrollToBottom();
+            wasAtBottom.current = true;
             setLatestAnswer({
                 done: false,
                 info: { question: questionPrompt, answer: "" },

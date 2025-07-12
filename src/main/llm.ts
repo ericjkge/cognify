@@ -14,7 +14,6 @@ import { getSetting } from "./settings";
 import assert from "assert";
 import { BrowserWindow, ipcMain } from "electron";
 
-
 export let llmContext: { createSession: any }; // Replace 'any' with actual type
 
 interface SessionInfo {
@@ -80,7 +79,9 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                         `create-llm-completion did not expect generation options to include ${unexpectedOption}`
                     );
 
-            const context = await model.createContext();
+            const context = await model.createContext({
+                contextSize: 8192,
+            });
             const completion = new LlamaCompletion({
                 contextSequence: context.getSequence(),
             });
@@ -133,7 +134,7 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
             );
 
         const context = await model.createContext({
-            contextSize: 8192
+            contextSize: 8192,
         });
         const session = new LlamaChatSession({
             contextSequence: context.getSequence(),
@@ -147,7 +148,8 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
         mainWindow.webContents.send("llm-session-response", sessionId, "");
     });
 
-    ipcMain.handle("prompt-llm-session",
+    ipcMain.handle(
+        "prompt-llm-session",
         async (
             _event,
             sessionId: string,
@@ -186,12 +188,15 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                         .join("\n\n---\n\n");
                 }
             } catch (error) {
-                console.error("LLM: Failed to retrieve context for question:", error);
+                console.error(
+                    "LLM: Failed to retrieve context for question:",
+                    error
+                );
             }
 
             // Build enhanced prompt
             const enhancedPrompt = contextText
-            ? `You are a helpful assistant. The following context is from the user's documents. Use it *only if* it helps answer the user's question — otherwise, ignore it and rely on your own knowledge. Do *not* mention the context unless you use it.
+                ? `You are a helpful assistant. The following context is from the user's documents. Use it *only if* it helps answer the user's question — otherwise, ignore it and rely on your own knowledge. Do *not* mention the context unless you use it.
                 
             Relevant Context:
             ${contextText}

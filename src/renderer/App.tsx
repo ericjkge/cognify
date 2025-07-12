@@ -12,6 +12,8 @@ import { ipcRenderer } from "electron";
 import { requestLLMCompletion } from "./utils/llm";
 import clsx from "clsx";
 import { NotebookPen, Library, MessageSquare, Captions, Mic, Settings } from 'lucide-react';
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 
 // Define the API shape based on preload script
 declare global {
@@ -254,13 +256,6 @@ function App() {
     };
 
     // --- Note Generation ---
-    const formatNotes = (notes: string) => {
-        notes = notes.replaceAll(/\r?\n/g, "<br />");
-        // notes = notes.replaceAll(/\*\*([^\*]+)\*\*/g, (_match, p1) => `<i>${p1}</i>`);
-        // notes = notes.replaceAll(/\*([^\*]+)\*/g, (_match, p1) => `<i>${p1}</i>`);
-
-        return notes;
-    };
 
     const handleGenerateNotes = async () => {
         if (!transcript) {
@@ -274,27 +269,44 @@ function App() {
 
         setStatus("Generating Notes...");
 
-        const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format. Highlight key concepts, definitions, and formulas.
+        const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format.
+
+Some instructions:
+ * Be as concise as possible and only include the most important information.
+ * Include content based on only the transcript and not your external knowledge.
+ * Do not include an explanation.
 
 Lecture Transcript:
 ---
 ${transcript}
 ---
 
-Output only the notes and no additional text. Please be as concise as possible and only include the most imporatant information.
-Notes (incorporating context where relevant):
+<think></think>
+
+Notes:
 `;
 
         let generatedNotes = "";
         const abortFn = requestLLMCompletion(prompt, (chunk: string) => {
             console.log(`App.tsx received ${chunk}`);
             if (!chunk) {
-                console.log("full notes:", generatedNotes);
+                // console.log("full notes:", generatedNotes);
                 setGenerateNotesAbortFn(null);
+                setStatus("Done");
                 return;
             }
             generatedNotes += chunk;
-            setNotes(formatNotes(generatedNotes));
+            const parsedResult = marked.parse(
+                generatedNotes.replace(
+                    /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]/,
+                    ""
+                ) // see https://marked.js.org/
+            );
+            if (parsedResult instanceof Promise)
+                parsedResult.then(parsedStr => setNotes(DOMPurify.sanitize(parsedStr)));
+            else
+                setNotes(parsedResult);
+        }, {
         });
         setGenerateNotesAbortFn((_) => abortFn);
 
@@ -537,8 +549,11 @@ Notes (incorporating context where relevant):
                 <div className="tab-content">
                     {/* Transcript Tab */}
                     <div
-                        id="notes-and-transcript"
-                        className={activeTab === "transcript" ? "transcript-panels" : "hidden"}
+                        className={
+                            activeTab === "transcript"
+                                ? "transcript-panels"
+                                : "hidden"
+                        }
                     >
                         <div className="transcript-panel">
                             <h2 className="transcript-panel-title">Generated Notes</h2>
@@ -565,7 +580,7 @@ Notes (incorporating context where relevant):
 
                     {/* Materials Tab */}
                     <div
-                        className={clsx({ "hidden": activeTab !== "materials" })}
+                        className={clsx({ hidden: activeTab !== "materials" })}
                     >
                         <MaterialsManager
                             onMaterialsUpdated={() =>

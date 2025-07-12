@@ -242,15 +242,6 @@ button:disabled {
     background-color: #e1bee7 !important;
 }
 
-#notes-and-transcript {
-    gap: 1rem;
-}
-
-#notes-and-transcript div h2 {
-    width: 100%;
-    text-align: center;
-}
-
 #transcript-text-box-wrapper {
     flex: 1;
     min-width: 100px;
@@ -276,6 +267,10 @@ button:disabled {
     margin: 1em 1em;
     height: 20em;
     border: 1px solid gray;
+}
+
+#notes-text-box ol {
+    padding-left: 0;
 }
 
 /* Tab content */
