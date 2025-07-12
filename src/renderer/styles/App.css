@@ -148,14 +148,31 @@ button:disabled {
     overflow: hidden;
 }
 
+.cognify-logo {
+    font-size: 2rem;
+    font-weight: 600;
+    letter-spacing: -1px;
+    color: var(--primary-color);
+    margin: 0;
+}
+
 .status-bar {
     display: flex;
-    justify-content: space-between;
     align-items: center;
     padding: 0.5rem 1rem;
     background-color: var(--card-background);
     border-bottom: 1px solid var(--border-color);
-    font-size: 0.9rem;
+    font-size: 1rem;
+    min-height: 48px;
+    height: 48px;
+    box-sizing: border-box;
+    /* Remove justify-content: space-between; */
+}
+
+.session-status-group {
+    display: flex;
+    align-items: center;
+    gap: 13rem;
 }
 
 .session-info {
@@ -164,9 +181,11 @@ button:disabled {
 
 .status-message {
     color: var(--text-light);
+    font-weight: 400;
 }
 
 .controls {
+    margin-left: auto;
     display: flex;
     gap: 0.5rem;
 }
@@ -575,4 +594,83 @@ button:disabled {
     color: var(--text-color);
     font-size: 1.5rem;
     font-weight: 600;
+}
+
+.transcript-panels {
+    display: flex;
+    flex-direction: row;
+    gap: 1rem;
+    width: 100%;
+    height: 100%;
+}
+
+.transcript-panel {
+    flex: 1;
+    min-width: 200px;
+    background-color: var(--card-background);
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+    box-shadow: var(--box-shadow);
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.transcript-panel-title {
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: var(--text-color);
+    margin: 0 0 1rem 0;
+}
+
+.transcript-textarea {
+    width: 100%;
+    height: 20em;
+    border: 1px solid gray;
+    border-radius: 6px;
+    background: white;
+    padding: 1em;
+    font-family: inherit;
+    font-size: 1rem;
+    color: var(--text-color);
+    resize: none;
+    box-sizing: border-box;
+    outline: none;
+}
+
+.transcript-textarea:focus {
+    border-color: var(--primary-color);
+}
+
+.transcript-quill {
+    width: 100%;
+    min-height: 20em;
+    border: 1px solid gray;
+    border-radius: 6px;
+    background: white;
+    padding: 1em;
+    font-family: inherit;
+    font-size: 1rem;
+    color: var(--text-color);
+    box-sizing: border-box;
+    outline: none;
+}
+
+.transcript-quill .ql-editor {
+    min-height: 16em;
+    font-size: 1rem;
+    font-family: inherit;
+    color: var(--text-color);
+    padding: 0;
+}
+
+.transcript-quill:focus-within {
+    border-color: var(--primary-color);
+}
+
+@media (max-width: 900px) {
+    .transcript-panels {
+        flex-direction: column;
+    }
 }
