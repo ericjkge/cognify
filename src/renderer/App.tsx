@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, SetStateAction } from "react";
 
 import "./styles/App.css"; // Basic styling
 
@@ -11,9 +11,19 @@ import QuestionView from "./components/QuestionView";
 import { ipcRenderer } from "electron";
 import { requestLLMCompletion } from "./utils/llm";
 import clsx from "clsx";
-import { NotebookPen, Library, MessageSquare, Captions, Mic, Settings } from 'lucide-react';
+import {
+    NotebookPen,
+    Library,
+    MessageSquare,
+    Captions,
+    Mic,
+    Settings,
+    FileUp,
+    Save,
+} from "lucide-react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
+import SaveBar from "./components/SaveBar";
 
 // Define the API shape based on preload script
 declare global {
@@ -67,10 +77,16 @@ declare global {
             loadQuestionModel: (model_path: string) => void;
         };
         ipcRenderer: {
-            on: (...args: Parameters<typeof ipcRenderer.on>) => void;
-            off: (...args: Parameters<typeof ipcRenderer.off>) => void;
+            on: (
+                ...args: Parameters<typeof ipcRenderer.on>
+            ) => Electron.IpcRenderer;
+            off: (
+                ...args: Parameters<typeof ipcRenderer.off>
+            ) => Electron.IpcRenderer;
             send: (...args: Parameters<typeof ipcRenderer.send>) => void;
-            invoke: (...args: Parameters<typeof ipcRenderer.invoke>) => void;
+            invoke: (
+                ...args: Parameters<typeof ipcRenderer.invoke>
+            ) => Promise<any>;
         };
     }
 }
@@ -83,8 +99,14 @@ function App() {
 
     // Basic transcript and recording state
     const [isRecording, setIsRecording] = useState(false);
-    const [transcript, setTranscript] = useState<string>("");
-    const [notes, setNotes] = useState("Waiting to generate notes...");
+    const [transcript, setTranscript] = useState("");
+    const [transcriptFile, setTranscriptFile] = useState("");
+    const [transcriptModified, setTranscriptModified] = useState(false);
+
+    const [notes, setNotes] = useState("");
+    const [notesFile, setNotesFile] = useState("");
+    const [notesModified, setNotesModified] = useState(false);
+
     const [generateNotesAbortFn, setGenerateNotesAbortFn] = useState<
         null | (() => void)
     >(null);
@@ -186,12 +208,12 @@ function App() {
                     setActiveTab("materials");
                 } else if (event.key === "3") {
                     event.preventDefault();
-                //     setActiveTab("concepts");
-                // } else if (event.key === "4") {
-                //     event.preventDefault();
-                //     setActiveTab("quiz");
-                // } else if (event.key === "5") {
-                //     event.preventDefault();
+                    //     setActiveTab("concepts");
+                    // } else if (event.key === "4") {
+                    //     event.preventDefault();
+                    //     setActiveTab("quiz");
+                    // } else if (event.key === "5") {
+                    //     event.preventDefault();
                     setActiveTab("question");
                 }
             }
@@ -287,27 +309,31 @@ Notes:
 `;
 
         let generatedNotes = "";
-        const abortFn = requestLLMCompletion(prompt, (chunk: string) => {
-            console.log(`App.tsx received ${chunk}`);
-            if (!chunk) {
-                // console.log("full notes:", generatedNotes);
-                setGenerateNotesAbortFn(null);
-                setStatus("Done");
-                return;
-            }
-            generatedNotes += chunk;
-            const parsedResult = marked.parse(
-                generatedNotes.replace(
-                    /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]/,
-                    ""
-                ) // see https://marked.js.org/
-            );
-            if (parsedResult instanceof Promise)
-                parsedResult.then(parsedStr => setNotes(DOMPurify.sanitize(parsedStr)));
-            else
-                setNotes(parsedResult);
-        }, {
-        });
+        const abortFn = requestLLMCompletion(
+            prompt,
+            (chunk: string) => {
+                console.log(`App.tsx received ${chunk}`);
+                if (!chunk) {
+                    // console.log("full notes:", generatedNotes);
+                    setGenerateNotesAbortFn(null);
+                    setStatus("Done");
+                    return;
+                }
+                generatedNotes += chunk;
+                const parsedResult = marked.parse(
+                    generatedNotes.replace(
+                        /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]/,
+                        ""
+                    ) // see https://marked.js.org/
+                );
+                if (parsedResult instanceof Promise)
+                    parsedResult.then((parsedStr) =>
+                        setNotes(DOMPurify.sanitize(parsedStr))
+                    );
+                else setNotes(parsedResult);
+            },
+            {}
+        );
         setGenerateNotesAbortFn((_) => abortFn);
 
         return;
@@ -448,23 +474,39 @@ Notes:
 
                 <nav className="main-nav">
                     <ul>
-                        <li className={activeTab === "transcript" ? "active" : ""}>
-                            <button onClick={() => setActiveTab("transcript")}> 
-                                <span className="nav-icon"><Captions size={18} /></span>
+                        <li
+                            className={
+                                activeTab === "transcript" ? "active" : ""
+                            }
+                        >
+                            <button onClick={() => setActiveTab("transcript")}>
+                                <span className="nav-icon">
+                                    <Captions size={18} />
+                                </span>
                                 <span className="nav-text">Transcript</span>
                                 <span className="shortcut">⌘1</span>
                             </button>
                         </li>
-                        <li className={activeTab === "materials" ? "active" : ""}>
-                            <button onClick={() => setActiveTab("materials")}> 
-                                <span className="nav-icon"><Library size={18} /></span>
+                        <li
+                            className={
+                                activeTab === "materials" ? "active" : ""
+                            }
+                        >
+                            <button onClick={() => setActiveTab("materials")}>
+                                <span className="nav-icon">
+                                    <Library size={18} />
+                                </span>
                                 <span className="nav-text">Materials</span>
                                 <span className="shortcut">⌘2</span>
                             </button>
                         </li>
-                        <li className={activeTab === "question" ? "active" : ""}>
-                            <button onClick={() => setActiveTab("question")}> 
-                                <span className="nav-icon"><MessageSquare size={18} /></span>
+                        <li
+                            className={activeTab === "question" ? "active" : ""}
+                        >
+                            <button onClick={() => setActiveTab("question")}>
+                                <span className="nav-icon">
+                                    <MessageSquare size={18} />
+                                </span>
                                 <span className="nav-text">Questions</span>
                                 <span className="shortcut">⌘3</span>
                             </button>
@@ -540,7 +582,9 @@ Notes:
             <main className="app-main">
                 <div className="status-bar">
                     <div className="session-status-group">
-                        <span className="session-info">Session: {sessionId}</span>
+                        <span className="session-info">
+                            Session: {sessionId}
+                        </span>
                         <span className="status-message">Status: {status}</span>
                     </div>
                     {renderTranscriptControls()}
@@ -556,22 +600,55 @@ Notes:
                         }
                     >
                         <div className="transcript-panel">
-                            <h2 className="transcript-panel-title">Generated Notes</h2>
+                            <h2 className="transcript-panel-title">
+                                Generated Notes
+                            </h2>
+                            <SaveBar
+                                fileName={notesFile}
+                                setFileName={setNotesFile}
+                                fileContents={notes}
+                                setFileContents={setNotes}
+                                fileModified={notesModified}
+                                setFileModified={setNotesModified}
+                                fileFormats={[{name: "Markdown", extensions: ["md", "mkd", "mdown", "markdown"]}]}
+                                saveTitle="Save Notes"
+                                uploadTitle="Upload Notes"
+                            />
                             <ReactQuill
                                 className="transcript-quill"
                                 theme="bubble"
                                 value={notes}
-                                onChange={setNotes}
+                                onChange={(value) => {
+                                    setNotesModified(true);
+                                    setNotes(value);
+                                }}
                                 placeholder="Waiting to generate notes..."
                                 readOnly={false}
                             />
                         </div>
                         <div className="transcript-panel">
-                            <h2 className="transcript-panel-title">Live Transcript</h2>
+                            <h2 className="transcript-panel-title">
+                                Live Transcript
+                            </h2>
+                            <SaveBar
+                                fileName={transcriptFile}
+                                setFileName={setTranscriptFile}
+                                fileContents={transcript}
+                                setFileContents={setTranscript}
+                                fileModified={transcriptModified}
+                                setFileModified={setTranscriptModified}
+                                fileFormats={[{name: "Text", extensions: ["txt"]}]}
+                                saveTitle="Save Transcript"
+                                uploadTitle="Upload Transcript"
+                            />
                             <ReactQuill
                                 className="transcript-quill"
                                 theme="bubble"
                                 value={transcript}
+                                onChange={(value) => {
+                                    setTranscriptModified(true);
+                                    setTranscript(value);
+                                }}
                                 readOnly={true}
                                 placeholder="Start recording to begin live transcription..."
                             />

@@ -11,6 +11,7 @@ import { getConceptsForSession, getQuiz } from "./storage";
 import { getSettings, saveSettings } from "./settings"; // Import settings functions
 import { setMainWindow } from "./speech"; // Import setMainWindow function for transcript updates
 import prepareQuestion from "./question";
+import fs from "fs/promises";
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 // if (require("electron-squirrel-startup")) {
@@ -18,6 +19,28 @@ import prepareQuestion from "./question";
 // }
 
 // ^ Removed because require is not supported by ES modules
+
+async function try_save_file(
+    content: string,
+    path: string
+): Promise<
+    | { success: true; filePath: string }
+    | { success: false; error: String | Error }
+> {
+    try {
+        await fs.writeFile(path, content, "utf8");
+        return { success: true, filePath: path };
+    } catch (error) {
+        console.error("Error saving file:", error);
+        return {
+            success: false,
+            error:
+                error instanceof Error
+                    ? error.message
+                    : "Unknown error occurred",
+        };
+    }
+}
 
 const createWindow = () => {
     // Create the browser window.
@@ -94,6 +117,67 @@ const createWindow = () => {
     ipcMain.handle("load-session", async (event, sessionId: string) => {
         return await loadSessionData(sessionId);
     });
+
+    // File save handler
+    ipcMain.handle(
+        "save-file-as",
+        async (
+            event,
+            content: string,
+            defaultPath: string = "file.txt",
+            title: string = "Save File",
+            filters: Electron.FileFilter[] = []
+        ) => {
+            const result = await dialog.showSaveDialog(mainWindow, {
+                title: title,
+                defaultPath: defaultPath,
+                filters:
+                    filters.length > 0
+                        ? filters
+                        : [
+                              { name: "Text Files", extensions: ["txt"] },
+                              { name: "All Files", extensions: ["*"] },
+                          ],
+            });
+
+            if (result.canceled || !result.filePath) {
+                return { success: false, error: "Save operation cancelled by user" };
+            }
+
+            return try_save_file(content, result.filePath);
+        }
+    );
+
+    ipcMain.handle("save-file", async (event, content: string, path: string) =>
+        try_save_file(content, path)
+    );
+
+    ipcMain.handle("upload-file", async (event, title: string = "Select File to Upload", filters: Electron.FileFilter[] = []) => {
+        const result = await dialog.showOpenDialog(mainWindow, {
+            properties: ["openFile"],
+            filters: filters || [
+                { name: "Text Files", extensions: ["txt"] },
+                { name: "All Files", extensions: ["*"] }
+            ],
+            title: title
+        });
+
+        if (result.canceled || result.filePaths.length === 0) {
+            return null;
+        }
+
+        const filePath = result.filePaths[0];
+        try {
+            const fileContent = await fs.readFile(filePath);
+            return {
+                path: filePath,
+                content: fileContent.toString("utf-8")
+            };
+        } catch (error) {
+            console.error("Main: File upload failed:", error);
+            throw error;
+        }
+    })
 
     // --- RAG Document Indexing Handlers ---
     ipcMain.handle("select-material-folder", async () => {
