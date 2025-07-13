@@ -655,6 +655,7 @@ button:disabled {
     box-sizing: border-box;
     outline: none;
     margin-bottom: 0;
+    overflow-y: auto;
 }
 
 .transcript-quill .ql-editor {
