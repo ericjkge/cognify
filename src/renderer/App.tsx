@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback, SetStateAction } from "react";
+import React, {
+    useState,
+    useEffect,
+    useRef,
+    useCallback,
+    SetStateAction,
+} from "react";
 
 import "./styles/App.css"; // Basic styling
 
@@ -7,6 +13,8 @@ import SettingsView from "./components/SettingsView";
 import { Concept, Quiz, AppSettings } from "../shared/types";
 import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.bubble.css";
+import MDEditor from '@uiw/react-md-editor';
+
 import QuestionView from "./components/QuestionView";
 import { ipcRenderer } from "electron";
 import { requestLLMCompletion } from "./utils/llm";
@@ -99,6 +107,7 @@ function App() {
 
     // Basic transcript and recording state
     const [isRecording, setIsRecording] = useState(false);
+
     const [transcript, setTranscript] = useState("");
     const [transcriptFile, setTranscriptFile] = useState("");
     const [transcriptModified, setTranscriptModified] = useState(false);
@@ -610,20 +619,29 @@ Notes:
                                 setFileContents={setNotes}
                                 fileModified={notesModified}
                                 setFileModified={setNotesModified}
-                                fileFormats={[{name: "Markdown", extensions: ["md", "mkd", "mdown", "markdown"]}]}
+                                fileFormats={[
+                                    {
+                                        name: "Markdown",
+                                        extensions: [
+                                            "md",
+                                            "mkd",
+                                            "mdown",
+                                            "markdown",
+                                        ],
+                                    },
+                                ]}
                                 saveTitle="Save Notes"
                                 uploadTitle="Upload Notes"
                             />
-                            <ReactQuill
+                            <MDEditor
                                 className="transcript-quill"
-                                theme="bubble"
                                 value={notes}
                                 onChange={(value) => {
+                                    setNotes(value || "");
                                     setNotesModified(true);
-                                    setNotes(value);
                                 }}
-                                placeholder="Waiting to generate notes..."
-                                readOnly={false}
+                                preview="edit"
+                                hideToolbar={true}
                             />
                         </div>
                         <div className="transcript-panel">
@@ -637,7 +655,9 @@ Notes:
                                 setFileContents={setTranscript}
                                 fileModified={transcriptModified}
                                 setFileModified={setTranscriptModified}
-                                fileFormats={[{name: "Text", extensions: ["txt"]}]}
+                                fileFormats={[
+                                    { name: "Text", extensions: ["txt"] },
+                                ]}
                                 saveTitle="Save Transcript"
                                 uploadTitle="Upload Transcript"
                             />
@@ -645,12 +665,12 @@ Notes:
                                 className="transcript-quill"
                                 theme="bubble"
                                 value={transcript}
-                                onChange={(value) => {
+                                onChange={(newTranscript) => {
+                                    setTranscript(newTranscript);
                                     setTranscriptModified(true);
-                                    setTranscript(value);
                                 }}
-                                readOnly={true}
                                 placeholder="Start recording to begin live transcription..."
+                                readOnly={true}
                             />
                         </div>
                     </div>
