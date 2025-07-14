@@ -4,9 +4,11 @@
 import {
     LLamaChatPromptOptions,
     LlamaChatSession,
+    LlamaChatSessionOptions,
     LlamaCompletion,
     LlamaCompletionGenerationOptions,
     LlamaContext,
+    LlamaContextOptions,
     getLlama,
 } from "node-llama-cpp";
 import { retrieveContext } from "./rag"; // Import RAG function
@@ -21,7 +23,12 @@ async function searchContext(query: string): Promise<string> {
         return "No relevant context found.";
     }
     return contextChunks
-        .map((c, i) => `Context ${i + 1} (Source: ${c.metadata?.source || "N/A"}):\n${c.text}`)
+        .map(
+            (c, i) =>
+                `Context ${i + 1} (Source: ${c.metadata?.source || "N/A"}):\n${
+                    c.text
+                }`
+        )
         .join("\n\n");
 }
 
@@ -34,16 +41,23 @@ async function completeSessionWithFollowUp(
     sessionId: string,
     mainWindow: BrowserWindow
 ): Promise<void> {
-    return sessionInfo.session.prompt(followUpPrompt, {
-        ...generationOptions,
-        signal: abortController.signal,
-        onTextChunk(text: string) {
-            if (text) mainWindow.webContents.send("llm-session-response", sessionId, text);
-        }
-    }).then(() => {
-        mainWindow.webContents.send("llm-session-response", sessionId, "");
-        sessionInfo.abortController = null;
-    });
+    return sessionInfo.session
+        .prompt(followUpPrompt, {
+            ...generationOptions,
+            signal: abortController.signal,
+            onTextChunk(text: string) {
+                if (text)
+                    mainWindow.webContents.send(
+                        "llm-session-response",
+                        sessionId,
+                        text
+                    );
+            },
+        })
+        .then(() => {
+            mainWindow.webContents.send("llm-session-response", sessionId, "");
+            sessionInfo.abortController = null;
+        });
 }
 
 export let llmContext: { createSession: any }; // Replace 'any' with actual type
@@ -159,29 +173,45 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
 
     const sessionMap: Map<string, SessionInfo> = new Map();
 
-    ipcMain.handle("create-llm-session", async (_event, sessionId: string) => {
-        if (sessionMap.has(sessionId))
-            throw new Error(
-                `[create-llm-session] Duplicate sessionId ${sessionId}`
-            );
-
-        const context = await model.createContext({
-            contextSize: 8192,
-        });
-        const session = new LlamaChatSession({
-            contextSequence: context.getSequence(),
-        });
-
-        sessionMap.set(sessionId, {
-            context: context,
-            session: session,
-            abortController: null,
-        });
-        mainWindow.webContents.send("llm-session-response", sessionId, "");
-    });
-
     ipcMain.handle(
-        "prompt-llm-session",
+        "create-llm-session",
+        async (
+            _event,
+            sessionId: string,
+            options: {
+                contextOptions?: LlamaContextOptions;
+                sessionOptions?: Omit<
+                    LlamaChatSessionOptions,
+                    "contextSequence"
+                >;
+            }
+        ) => {
+            if (sessionMap.has(sessionId))
+                throw new Error(
+                    `[create-llm-session] Duplicate sessionId ${sessionId}`
+                );
+
+            const context = await model.createContext({
+                contextSize: 8192,
+                ...(options.contextOptions || {}),
+            });
+            const session = new LlamaChatSession({
+                contextSequence: context.getSequence(),
+                ...(options.sessionOptions || {}),
+            });
+
+            sessionMap.set(sessionId, {
+                context: context,
+                session: session,
+                abortController: null,
+            });
+            mainWindow.webContents.send("llm-session-response", sessionId, "");
+        }
+    );
+
+    // Should replace this with logic in renderer
+    ipcMain.handle(
+        "prompt-llm-session-with-tool",
         async (
             _event,
             sessionId: string,
@@ -226,27 +256,35 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
             sessionInfo.abortController = abortController;
 
             let textBuffer = "";
-            let isBuffering = true;  // Start by buffering to check for tool call
+            let isBuffering = true; // Start by buffering to check for tool call
             let isToolCall = false;
-            
+
             void (await sessionInfo.session.prompt(systemPrompt, {
                 maxTokens: 4096, // Arbitrary limit
                 onTextChunk(text: string) {
                     if (isBuffering) {
                         textBuffer += text;
-                        
+
                         // If we have enough text to check for tool call
                         if (textBuffer.length >= 6) {
                             if (textBuffer.startsWith("<tool>")) {
-                                console.log("LLM: Tool call detected, buffering full tool call");
+                                console.log(
+                                    "LLM: Tool call detected, buffering full tool call"
+                                );
                                 isToolCall = true;
-                                isBuffering = false;  // Stop initial buffering phase
+                                isBuffering = false; // Stop initial buffering phase
                             } else {
-                                console.log("LLM: No tool call, switching to direct streaming");
+                                console.log(
+                                    "LLM: No tool call, switching to direct streaming"
+                                );
                                 isBuffering = false;
                                 isToolCall = false;
                                 // Send buffered text and start streaming
-                                mainWindow.webContents.send("llm-session-response", sessionId, textBuffer);
+                                mainWindow.webContents.send(
+                                    "llm-session-response",
+                                    sessionId,
+                                    textBuffer
+                                );
                                 textBuffer = "";
                             }
                         }
@@ -255,50 +293,72 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                         textBuffer += text;
                     } else {
                         // Direct streaming mode
-                        if (text) mainWindow.webContents.send("llm-session-response", sessionId, text);
+                        if (text)
+                            mainWindow.webContents.send(
+                                "llm-session-response",
+                                sessionId,
+                                text
+                            );
                     }
 
                     // If we're collecting a tool call, check if it's complete
                     if (isToolCall && textBuffer.includes("</parameters>")) {
                         console.log("LLM: Complete tool call received");
-                        const toolMatch = textBuffer.match(/<tool>search_context<\/tool>\s*<parameters>(.*?)<\/parameters>/s);
+                        const toolMatch = textBuffer.match(
+                            /<tool>search_context<\/tool>\s*<parameters>(.*?)<\/parameters>/s
+                        );
                         if (toolMatch) {
                             try {
                                 const params = JSON.parse(toolMatch[1]);
-                                console.log("LLM: Searching for query:", params.query);
-                                
+                                console.log(
+                                    "LLM: Searching for query:",
+                                    params.query
+                                );
+
                                 // Clear states before starting new prompts
                                 textBuffer = "";
                                 isToolCall = false;
-                                
+
                                 // Execute search and continue conversation
-                                searchContext(params.query).then(searchResult => {
-                                    console.log("LLM: Search successful, found", searchResult.split('\n').length, "lines of context");
-                                    const followUpPrompt = `Based on the search results:\n${searchResult}\n\nPlease continue helping the user.`;
-                                    
-                                    // Stream follow-up response directly
-                                    return completeSessionWithFollowUp(
-                                        sessionInfo,
-                                        followUpPrompt,
-                                        generationOptions,
-                                        abortController,
-                                        sessionId,
-                                        mainWindow
-                                    );
-                                }).catch(error => {
-                                    console.error("LLM: Failed to execute search:", error);
-                                    // Stream error follow-up directly
-                                    return completeSessionWithFollowUp(
-                                        sessionInfo,
-                                        "I was unable to search the documents due to an error. Please continue helping the user with your general knowledge.",
-                                        generationOptions,
-                                        abortController,
-                                        sessionId,
-                                        mainWindow
-                                    );
-                                });
+                                searchContext(params.query)
+                                    .then((searchResult) => {
+                                        console.log(
+                                            "LLM: Search successful, found",
+                                            searchResult.split("\n").length,
+                                            "lines of context"
+                                        );
+                                        const followUpPrompt = `Based on the search results:\n${searchResult}\n\nPlease continue helping the user.`;
+
+                                        // Stream follow-up response directly
+                                        return completeSessionWithFollowUp(
+                                            sessionInfo,
+                                            followUpPrompt,
+                                            generationOptions,
+                                            abortController,
+                                            sessionId,
+                                            mainWindow
+                                        );
+                                    })
+                                    .catch((error) => {
+                                        console.error(
+                                            "LLM: Failed to execute search:",
+                                            error
+                                        );
+                                        // Stream error follow-up directly
+                                        return completeSessionWithFollowUp(
+                                            sessionInfo,
+                                            "I was unable to search the documents due to an error. Please continue helping the user with your general knowledge.",
+                                            generationOptions,
+                                            abortController,
+                                            sessionId,
+                                            mainWindow
+                                        );
+                                    });
                             } catch (error) {
-                                console.error("LLM: Failed to parse tool call:", error);
+                                console.error(
+                                    "LLM: Failed to parse tool call:",
+                                    error
+                                );
                                 // Reset states and ask LLM to continue
                                 isToolCall = false;
                                 textBuffer = "";
@@ -333,13 +393,64 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
 
             // If no tool call was processed, send completion signal for regular responses
             if (!isToolCall) {
-                mainWindow.webContents.send("llm-session-response", sessionId, "");
+                mainWindow.webContents.send(
+                    "llm-session-response",
+                    sessionId,
+                    ""
+                );
                 sessionInfo.abortController = null;
             }
         }
     );
 
-    ipcMain.handle("abort-llm-session", async (_event, sessionId: string) => {
+    ipcMain.handle(
+        "prompt-llm-session",
+        async (
+            _event,
+            sessionId: string,
+            prompt: string,
+            generationOptions: LLamaChatPromptOptions
+        ) => {
+            for (const unexpectedOption of unexpectedOptions)
+                if (unexpectedOption in generationOptions)
+                    throw new Error(
+                        `create-llm-session did not expect generation options to include ${unexpectedOption}`
+                    );
+
+            const sessionInfo = sessionMap.get(sessionId)!;
+            if (!sessionInfo)
+                throw new Error(
+                    `[create-llm-session] Unknown session sessionId ${sessionId}`
+                );
+
+            if (sessionInfo.abortController !== null)
+                throw new Error(
+                    `[create-llm-session] Session ${sessionId} is already generating text`
+                );
+
+            const abortController = new AbortController();
+            sessionInfo.abortController = abortController;
+            const result = await sessionInfo.session.prompt(prompt, {
+                maxTokens: 4096, // Arbitrary limit
+                onTextChunk(text: string) {
+                    if (text)
+                        mainWindow.webContents.send(
+                            "llm-session-response",
+                            sessionId,
+                            text
+                        );
+                },
+                signal: abortController.signal,
+                ...generationOptions,
+            });
+            mainWindow.webContents.send("llm-session-response", sessionId, "");
+            sessionInfo.abortController = null;
+
+            return result;
+        }
+    );
+
+    ipcMain.handle("abort-llm-session", (_event, sessionId: string) => {
         const sessionInfo = sessionMap.get(sessionId);
         if (sessionInfo && sessionInfo.abortController)
             sessionInfo.abortController.abort();
@@ -351,6 +462,10 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
             if (sessionInfo.abortController)
                 sessionInfo.abortController.abort();
             sessionMap.delete(sessionId);
+            return Promise.all([
+                sessionInfo.context.dispose(),
+                sessionInfo.session.dispose(),
+            ]).then(() => console.log("Cleaned up deleted session"));
         }
     });
 }

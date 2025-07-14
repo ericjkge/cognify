@@ -90,7 +90,7 @@ export default function QuestionView() {
     function getLLMSession() {
         if (llmSession.current) return llmSession.current;
         console.log("[QuestionView] Creating LLM session");
-        const session = requestLLMSession((chunk: string) => {
+        const [session, sessionReady] = requestLLMSession((chunk: string) => {
             // console.log("QuestionView received chunk ", chunk);
             if (chunk)
                 setLatestAnswer(({ info }) => ({

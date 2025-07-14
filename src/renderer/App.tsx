@@ -13,7 +13,7 @@ import SettingsView from "./components/SettingsView";
 import { Concept, Quiz, AppSettings } from "../shared/types";
 import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.bubble.css";
-import MDEditor from '@uiw/react-md-editor';
+import MDEditor from "@uiw/react-md-editor";
 
 import QuestionView from "./components/QuestionView";
 import { ipcRenderer } from "electron";
@@ -32,6 +32,7 @@ import {
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import SaveBar from "./components/SaveBar";
+import { handleUpdateNotes } from "./utils/notesGeneration";
 
 // Define the API shape based on preload script
 declare global {
@@ -300,50 +301,17 @@ function App() {
 
         setStatus("Generating Notes...");
 
-        const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format.
+        const [abortFn, handleUpdateNotesPromise] = handleUpdateNotes(notes, transcript, setNotes);
 
-Some instructions:
- * Be as concise as possible and only include the most important information.
- * Include content based on only the transcript and not your external knowledge.
- * Do not include an explanation.
-
-Lecture Transcript:
----
-${transcript}
----
-
-<think></think>
-
-Notes:
-`;
-
-        let generatedNotes = "";
-        const abortFn = requestLLMCompletion(
-            prompt,
-            (chunk: string) => {
-                console.log(`App.tsx received ${chunk}`);
-                if (!chunk) {
-                    // console.log("full notes:", generatedNotes);
-                    setGenerateNotesAbortFn(null);
-                    setStatus("Done");
-                    return;
-                }
-                generatedNotes += chunk;
-                const parsedResult = marked.parse(
-                    generatedNotes.replace(
-                        /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]/,
-                        ""
-                    ) // see https://marked.js.org/
-                );
-                if (parsedResult instanceof Promise)
-                    parsedResult.then((parsedStr) =>
-                        setNotes(DOMPurify.sanitize(parsedStr))
-                    );
-                else setNotes(parsedResult);
-            },
-            {}
-        );
+        // setNotes
         setGenerateNotesAbortFn((_) => abortFn);
+
+        const result = await handleUpdateNotesPromise;
+        console.log("Generate Notes:", result);
+        if (result === "Ok") {
+            setGenerateNotesAbortFn(null);
+            setStatus("Idle")
+        }
 
         return;
 
@@ -367,7 +335,6 @@ Notes:
     };
 
     const handleGenerateNotesAbort = () => {
-        console.log("what is", generateNotesAbortFn);
         if (generateNotesAbortFn) generateNotesAbortFn();
         setGenerateNotesAbortFn(null);
     };
