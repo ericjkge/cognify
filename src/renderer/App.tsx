@@ -17,7 +17,7 @@ import MDEditor from "@uiw/react-md-editor";
 
 import QuestionView from "./components/QuestionView";
 import { ipcRenderer } from "electron";
-import { requestLLMCompletion } from "./utils/llm";
+import { ERROR_CAUSE_USER_ABORT, requestLLMCompletion } from "./utils/llm";
 import clsx from "clsx";
 import {
     NotebookPen,
@@ -26,13 +26,13 @@ import {
     Captions,
     Mic,
     Settings,
-    FileUp,
-    Save,
 } from "lucide-react";
-import { marked } from "marked";
-import DOMPurify from "dompurify";
 import SaveBar from "./components/SaveBar";
-import { handleUpdateNotes } from "./utils/notesGeneration";
+import {
+    createUpdateNotesSession,
+    TARGET_TRANSCRIPT_LEN_CHARS,
+} from "./utils/notesGeneration";
+import { Deferred } from "./utils/deferred";
 
 // Define the API shape based on preload script
 declare global {
@@ -260,8 +260,8 @@ function App() {
     // --- Audio Recording Logic ---
     const startRecording = async () => {
         window.api?.startWhisper(); // Start Whisper process
-        setTranscript(""); // Reset transcript on new recording
-        setNotes(""); // Reset notes
+        // setTranscript(""); // Reset transcript on new recording
+        // setNotes(""); // Reset notes
         setConcepts([]); // Reset concepts
         setQuiz(null); // Reset quiz
         setSessionId(`session_${Date.now()}`); // New session ID
@@ -288,12 +288,67 @@ function App() {
     };
 
     // --- Note Generation ---
+    function createTranscriptIterator() {
+        // Part 1: Yield out transcript one element at a time
+
+        const transcriptLinesRaw = transcript.split("\n");
+        let currentChunk = transcriptLinesRaw.pop() || "";
+
+        const transcriptLines = transcriptLinesRaw
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0);
+        transcriptLinesRaw.length = 0;
+
+        let transcriptIdx = 0;
+
+        // Part 2: Stream directly from transcript streamer
+
+        let newLineDeferred: Deferred<string> = new Deferred();
+
+        const cleanup = window.api.onTranscriptUpdate((chunk) => {
+            currentChunk += chunk;
+            const chunkLinesRaw = currentChunk.split("\n");
+            currentChunk = chunkLinesRaw.pop() || "";
+
+            const chunkLines = chunkLinesRaw
+                .map((s) => s.trim())
+                .filter((s) => s.length > 0);
+            if (chunkLines.length > 0) {
+                transcriptLines.push(...chunkLines);
+                newLineDeferred.resolve(chunkLines[0]);
+                newLineDeferred = new Deferred();
+            }
+        });
+
+        return {
+            getNextTranscript: async () => {
+                if (transcriptIdx >= transcriptLines.length) {
+                    transcriptIdx = 0;
+                    transcriptLines.length = 0;
+                    await newLineDeferred.promise;
+                }
+                if (transcriptIdx < transcriptLines.length) {
+                    const result = transcriptLines[transcriptIdx];
+                    transcriptLines[transcriptIdx] = ""; // cleared so it can possibly be deallocated
+                    transcriptIdx += 1;
+                    return result;
+                }
+                throw new Error(
+                    "Transcript Iterator did not properly wait for transcript to be extended."
+                );
+            },
+            abort: () => {
+                newLineDeferred.reject(
+                    new Error("Use aborted operation", {
+                        cause: ERROR_CAUSE_USER_ABORT,
+                    })
+                );
+            },
+            cleanup,
+        };
+    }
 
     const handleGenerateNotes = async () => {
-        if (!transcript) {
-            alert("No transcript available to generate notes from.");
-            return;
-        }
         if (!window.api) {
             alert("API not available.");
             return;
@@ -301,18 +356,88 @@ function App() {
 
         setStatus("Generating Notes...");
 
-        const [abortFn, handleUpdateNotesPromise] = handleUpdateNotes(notes, transcript, setNotes);
+        let curNotes = notes;
 
-        // setNotes
-        setGenerateNotesAbortFn((_) => abortFn);
+        const {
+            abort: llmAbortFn,
+            cleanup: llmCleanupFn,
+            handleUpdateNotes
+        } = await createUpdateNotesSession(newNotes => {
+            curNotes = newNotes;
+            setNotes(newNotes);
+        });
 
-        const result = await handleUpdateNotesPromise;
-        console.log("Generate Notes:", result);
-        if (result === "Ok") {
-            setGenerateNotesAbortFn(null);
-            setStatus("Idle")
+        const transcriptIterator = createTranscriptIterator();
+        function cleanup() {
+            transcriptIterator.cleanup();
+            llmCleanupFn();
         }
 
+        const runningTranscript: string[] = [];
+        let runningTranscriptLength = 0; // total length of all strings in runningTranscript
+        for (;;) {
+            let transcriptSegment: string;
+            try {
+                setGenerateNotesAbortFn((_) => transcriptIterator.abort);
+                transcriptSegment =
+                    await transcriptIterator.getNextTranscript();
+            } catch (e) {
+                setGenerateNotesAbortFn(null);
+                if (e instanceof Error && e.cause === ERROR_CAUSE_USER_ABORT)
+                    setStatus("Aborted by user");
+                else {
+                    cleanup();
+                    setStatus(String(e));
+                    throw e;
+                }
+                break;
+            }
+
+            if (!transcriptSegment.endsWith("\n")) transcriptSegment += "\n";
+            if (
+                runningTranscriptLength + transcriptSegment.length <=
+                TARGET_TRANSCRIPT_LEN_CHARS
+            ) {
+                runningTranscriptLength += transcriptSegment.length;
+                runningTranscript.push(transcriptSegment);
+                continue;
+            }
+
+            const transcript = runningTranscript.join("");
+            runningTranscript.length = 0;
+            runningTranscript.push(transcriptSegment);
+            runningTranscriptLength = transcriptSegment.length;
+
+            if (transcript.length === 0) continue;
+
+            console.log("Updating notes...")
+            const handleUpdateNotesPromise = handleUpdateNotes(
+                curNotes,
+                transcript,
+            );
+            // setNotes
+            setGenerateNotesAbortFn((_) => llmAbortFn);
+
+            const result = await handleUpdateNotesPromise;
+            console.log("Generate Notes:", result);
+
+            switch (result) {
+                case "Ok":
+                    continue; // Continue the infinite loop
+                case "Aborted":
+                    setGenerateNotesAbortFn(null);
+                    setStatus("Aborted by User");
+                    break;
+                default:
+                    setGenerateNotesAbortFn(null);
+                    setStatus(`${result.name}: ${result.message}`);
+                    console.error(result);
+                    break; // Is this error properly handled?
+            }
+            break; // Mandatory so that loop breaks after result is Abort or Error
+        }
+
+        cleanup();
         return;
 
         try {
@@ -531,7 +656,6 @@ function App() {
                     <button
                         className="material-button accent"
                         onClick={handleGenerateNotes}
-                        disabled={isRecording || !transcript}
                         title="Generate Notes (⌘G)"
                     >
                         <NotebookPen className="button-icon" size={18} />
@@ -556,12 +680,17 @@ function App() {
             {renderAppHeader()}
 
             <main className="app-main">
-                <div className="status-bar">
-                    <div className="session-status-group">
-                        <span className="session-info">
+                <div className="status-bar text-nowrap w-full flex">
+                    <div
+                        className="session-status-group min-w-0 overflow-x-scroll"
+                        style={{ scrollbarWidth: "none" }}
+                    >
+                        <p className="session-info inline-block">
                             Session: {sessionId}
-                        </span>
-                        <span className="status-message">Status: {status}</span>
+                        </p>
+                        <p className="status-message inline-block">
+                            Status: {status}
+                        </p>
                     </div>
                     {renderTranscriptControls()}
                 </div>
@@ -628,16 +757,18 @@ function App() {
                                 saveTitle="Save Transcript"
                                 uploadTitle="Upload Transcript"
                             />
-                            <ReactQuill
+                            <MDEditor
                                 className="transcript-quill"
-                                theme="bubble"
                                 value={transcript}
+                                textareaProps={{
+                                    disabled: true,
+                                }}
                                 onChange={(newTranscript) => {
-                                    setTranscript(newTranscript);
+                                    setTranscript(newTranscript || "");
                                     setTranscriptModified(true);
                                 }}
-                                placeholder="Start recording to begin live transcription..."
-                                readOnly={true}
+                                preview="edit"
+                                hideToolbar={true}
                             />
                         </div>
                     </div>

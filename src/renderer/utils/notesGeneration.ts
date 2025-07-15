@@ -51,6 +51,8 @@ MODIFY LINE 4:  - Backpropagation can be used with gradient descent
 DELETE LINE 5:
 `;
 
+export const TARGET_TRANSCRIPT_LEN_CHARS = 256;
+
 async function generateDiff(
     session: LLMSessionInterface,
     notes: string[],
@@ -62,6 +64,7 @@ New Transcript Chunk:
 ${transcript}
 
 Generate diff commands to update the notes:
+<think></think>
 `;
 
     const result = await session.prompt(prompt);
@@ -152,35 +155,35 @@ function applyDiff(notes: string[], diffCommands: DiffCommand[]): string[] {
             else lastMod = cmd;
         }
         if (lastMod && lastMod.type === "delete")
-            newNotes.splice(lineNum, 1, ...addBef, ...addAft);
+            newNotes.splice(lineNum-1, 1, ...addBef, ...addAft);
         else if (addBef.length > 0 || addAft.length > 0)
             newNotes.splice(
-                lineNum,
+                lineNum-1,
                 1,
                 ...addBef,
-                lastMod === null ? newNotes[lineNum] : lastMod.content,
+                lastMod === null ? newNotes[lineNum-1] : lastMod.content,
                 ...addAft
             );
         else if (lastMod && lastMod.type === "modify")
-            newNotes[lineNum] = lastMod.content;
+            newNotes[lineNum-1] = lastMod.content;
     }
 
     return newNotes;
 }
 
-export function handleUpdateNotes(
-    previousNotes: string,
-    transcript: string,
-    callback: (notes: string) => void
-): [() => void, Promise<string>] {
+type HandleUpdateNotesResponse = "Ok" | "Aborted" | Error;
+
+export async function createUpdateNotesSession(callback: (notes: string) => void) {
     const [session, sessionReady] = requestLLMSession((chunk: string) => {}, {
         sessionOptions: {
             systemPrompt: generateDiffSystemPrompt,
         },
     });
-    return [
-        session.abort_prompt,
-        sessionReady.then(async () => {
+    await sessionReady;
+    return {
+        abort: session.abort_prompt,
+        cleanup: session.delete_session,
+        handleUpdateNotes: async (previousNotes: string, transcript: string): Promise<HandleUpdateNotesResponse> => {
             let notes: string[] = previousNotes.split(/\n/);
 
             while (true) {
@@ -195,22 +198,23 @@ export function handleUpdateNotes(
                         return "Aborted";
                     throw e;
                 }
+                console.log("Received diffRaw:", diffRaw);
 
                 const diffCommands = parseDiff(diffRaw);
-                if (diffCommands instanceof Error) return diffCommands.message;
+                if (diffCommands instanceof Error) return diffCommands;
 
                 if (diffCommands.length === 0) break;
 
                 const finalNotes = applyDiff(notes, diffCommands);
-                if (finalNotes instanceof Error) return finalNotes.message;
+                if (finalNotes instanceof Error) return finalNotes;
 
                 callback(finalNotes.join("\n"));
 
                 // For now, only let LLM go through one sweep of changes.
                 break;
             }
-            session.delete_session();
             return "Ok";
-        }),
-    ];
+        }
+    }
 }
+
