@@ -31,8 +31,8 @@ You can use these commands:
 
 Clarifications:
 - The line number must be a line in the notes
-- You may add multiple lines after the same line. They will appear in the order that you used the command.
-- You may add multiple lines before the same line. They will appear in the order that you used the command.
+- You may add multiple lines after the same line. They will all be added, and in the order that you used the command.
+- You may add multiple lines before the same line. They will all be added, and in the order that you used the command.
 - If multiple DELETE or MODIFY are called for the same line, only the last will apply
 
 Rules:
@@ -45,7 +45,6 @@ Rules:
 7. Output ONLY the diff commands, no explanations
 
 Example output:
-ADD BEFORE LINE 1: # Intro to Machine Learning
 ADD AFTER LINE 2:  - **Gradient Descent**: A first-order iterative optimization algorithm used to find the minimum of a function
 MODIFY LINE 4:  - Backpropagation can be used with gradient descent
 DELETE LINE 5:
@@ -64,7 +63,7 @@ New Transcript Chunk:
 ${transcript}
 
 Generate diff commands to update the notes:
-<think></think>
+/no_think
 `;
 
     const result = await session.prompt(prompt);
@@ -155,17 +154,17 @@ function applyDiff(notes: string[], diffCommands: DiffCommand[]): string[] {
             else lastMod = cmd;
         }
         if (lastMod && lastMod.type === "delete")
-            newNotes.splice(lineNum-1, 1, ...addBef, ...addAft);
+            newNotes.splice(lineNum - 1, 1, ...addBef, ...addAft);
         else if (addBef.length > 0 || addAft.length > 0)
             newNotes.splice(
-                lineNum-1,
+                lineNum - 1,
                 1,
                 ...addBef,
-                lastMod === null ? newNotes[lineNum-1] : lastMod.content,
+                lastMod === null ? newNotes[lineNum - 1] : lastMod.content,
                 ...addAft
             );
         else if (lastMod && lastMod.type === "modify")
-            newNotes[lineNum-1] = lastMod.content;
+            newNotes[lineNum - 1] = lastMod.content;
     }
 
     return newNotes;
@@ -173,7 +172,9 @@ function applyDiff(notes: string[], diffCommands: DiffCommand[]): string[] {
 
 type HandleUpdateNotesResponse = "Ok" | "Aborted" | Error;
 
-export async function createUpdateNotesSession(callback: (notes: string) => void) {
+export async function createUpdateNotesSession(
+    callback: (notes: string) => void
+) {
     const [session, sessionReady] = requestLLMSession((chunk: string) => {}, {
         sessionOptions: {
             systemPrompt: generateDiffSystemPrompt,
@@ -183,7 +184,10 @@ export async function createUpdateNotesSession(callback: (notes: string) => void
     return {
         abort: session.abort_prompt,
         cleanup: session.delete_session,
-        handleUpdateNotes: async (previousNotes: string, transcript: string): Promise<HandleUpdateNotesResponse> => {
+        handleUpdateNotes: async (
+            previousNotes: string,
+            transcript: string
+        ): Promise<HandleUpdateNotesResponse> => {
             let notes: string[] = previousNotes.split(/\n/);
 
             while (true) {
@@ -214,7 +218,6 @@ export async function createUpdateNotesSession(callback: (notes: string) => void
                 break;
             }
             return "Ok";
-        }
-    }
+        },
+    };
 }
-
