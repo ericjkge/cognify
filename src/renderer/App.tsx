@@ -30,6 +30,7 @@ import {
 import SaveBar from "./components/SaveBar";
 import {
     createUpdateNotesSession,
+    createDiffUpdateNotesSession,
     TARGET_TRANSCRIPT_LEN_CHARS,
 } from "./utils/notesGeneration";
 import { Deferred } from "./utils/deferred";
@@ -358,19 +359,15 @@ function App() {
 
         let curNotes = notes;
 
-        const {
-            abort: llmAbortFn,
-            cleanup: llmCleanupFn,
-            handleUpdateNotes
-        } = await createUpdateNotesSession(newNotes => {
-            curNotes = newNotes;
-            setNotes(newNotes);
-        });
-
+        const { handleUpdateNotes } = createDiffUpdateNotesSession(
+            (newNotes: string) => {
+                curNotes = newNotes;
+                setNotes(newNotes);
+            }
+        );
         const transcriptIterator = createTranscriptIterator();
         function cleanup() {
             transcriptIterator.cleanup();
-            llmCleanupFn();
         }
 
         const runningTranscript: string[] = [];
@@ -410,13 +407,13 @@ function App() {
 
             if (transcript.length === 0) continue;
 
-            console.log("Updating notes...")
-            const handleUpdateNotesPromise = handleUpdateNotes(
+            console.log("Updating notes...");
+            const [abortFn, handleUpdateNotesPromise] = handleUpdateNotes(
                 curNotes,
-                transcript,
+                transcript
             );
             // setNotes
-            setGenerateNotesAbortFn((_) => llmAbortFn);
+            setGenerateNotesAbortFn((_) => abortFn);
 
             const result = await handleUpdateNotesPromise;
             console.log("Generate Notes:", result);

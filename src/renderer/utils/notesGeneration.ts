@@ -1,6 +1,8 @@
+import { LlamaText } from "node-llama-cpp";
 import {
     ERROR_CAUSE_USER_ABORT,
     LLMSessionInterface,
+    requestLLMCompletion,
     requestLLMSession,
 } from "./llm";
 
@@ -21,49 +23,84 @@ interface DeleteCommand {
 }
 type DiffCommand = AddCommand | ModifyCommand | DeleteCommand;
 
-export const generateDiffSystemPrompt = `You are a real-time lecture note taker. Your task is to update the existing notes using diff commands based on new transcript information.
+const generateDiffSystemPromptOld = `You are a real-time lecture note taker. Your task is to update the existing notes using diff commands based on new transcript information.
 
 You can use these commands:
-- ADD BEFORE LINE X: New content to add before line X
 - ADD AFTER LINE X: New content to add after line X
 - DELETE LINE X: Remove line X
 - MODIFY LINE X: New line X
 
 Clarifications:
-- The line number must be a line in the notes
 - You may add multiple lines after the same line. They will all be added, and in the order that you used the command.
-- You may add multiple lines before the same line. They will all be added, and in the order that you used the command.
-- If multiple DELETE or MODIFY are called for the same line, only the last will apply
 
-Rules:
-1. Only make changes necessary to incorporate NEW information from the transcript
-2. Preserve existing notes structure when possible
-3. Don't repeat information already in the notes
-4. Keep modifications minimal and focused
-5. Each line should be a complete thought
-6. Please output the notes in markdown
-7. Output ONLY the diff commands, no explanations
+Rules for creating concise, high-quality notes:
+ - Only make changes necessary to incorporate NEW information from the transcript
+ - Preserve existing notes structure when possible
+ - Don't repeat information already in the notes
+ - Keep modifications minimal and focused
+ - Each line should be a complete thought
+ - Use markdown formatting (headers, bullets, emphasis)
+ - Create SHORT, CONCISE bullet points. do NOT copy transcript verbatim
+ - Delete redundant lines
+ - Synthesize and summarize key concepts into short phrases
+ - Use bullet points (-) for lists, **bold** for key terms, and headers (##) for topics
 
 Example output:
-ADD AFTER LINE 2:  - **Gradient Descent**: A first-order iterative optimization algorithm used to find the minimum of a function
-MODIFY LINE 4:  - Backpropagation can be used with gradient descent
+ADD AFTER LINE 2: - **Gradient Descent**: Optimization algorithm that minimizes functions iteratively
+MODIFY LINE 4: - Backpropagation + gradient descent = neural network training
 DELETE LINE 5:
-`;
+
+Output ONLY the diff commands, no explanations.`;
+
+const generateDiffSystemPrompt = `You are an expert real-time lecture note taker. Your job is to incrementally update a structured set of lecture notes based on new transcript content.
+
+Respond ONLY using these diff commands:
+- ADD AFTER LINE X: New content to add after line X
+- MODIFY LINE X: New version of line X
+- DELETE LINE X: Delete line X
+
+Multiple ADDs after the same line are allowed — they’ll be inserted in order.
+
+Strict Note-Taking Rules:
+- Only include NEW, non-redundant information
+- DO NOT restate or duplicate existing content
+- If a bullet point already exists for a topic, only MODIFY it if new information is substantial
+- Avoid bloated language — use compact phrases, not full sentences
+- Summarize concepts clearly and briefly (1–2 lines max)
+- Use markdown: \`##\` for section headers, \`-\` for bullets, \`**bold**\` for key terms
+- Prefer editing or extending existing bullets to adding similar ones
+- DO NOT copy transcript verbatim
+- Eliminate redundancy by DELETING repeated or near-duplicate lines
+
+Example:
+ADD AFTER LINE 3: - **Overfitting**: Model performs well on training data but poorly on unseen data  
+MODIFY LINE 6: - **Cross-validation**: Evaluates model on multiple subsets to assess generalization  
+DELETE LINE 8:`;
 
 export const TARGET_TRANSCRIPT_LEN_CHARS = 256;
+export const PREVIOUS_CONTEXT_LEN_CHARS = 1024;
 
 async function generateDiff(
     session: LLMSessionInterface,
     notes: string[],
-    transcript: string
+    previousContext: string,
+    newTranscript: string
 ): Promise<string> {
-    const prompt = `Current Notes (with line numbers):
+    const prompt = `/no_think
+${
+    previousContext
+        ? `Previous Context (for reference):\n...\n${previousContext}\n\n\n`
+        : ""
+}Current Notes (with line numbers):
 ${notes.map((value, index) => `${index + 1}: ${value}\n`)}
+
+
 New Transcript Chunk:
-${transcript}
+${newTranscript}
+
 
 Generate diff commands to update the notes:
-/no_think
+
 `;
 
     const result = await session.prompt(prompt);
@@ -172,52 +209,146 @@ function applyDiff(notes: string[], diffCommands: DiffCommand[]): string[] {
 
 type HandleUpdateNotesResponse = "Ok" | "Aborted" | Error;
 
-export async function createUpdateNotesSession(
+export function createDiffUpdateNotesSession(
     callback: (notes: string) => void
 ) {
-    const [session, sessionReady] = requestLLMSession((chunk: string) => {}, {
-        sessionOptions: {
-            systemPrompt: generateDiffSystemPrompt,
-        },
-    });
-    await sessionReady;
+    let accumulatedTranscript: string = "";
+
     return {
-        abort: session.abort_prompt,
-        cleanup: session.delete_session,
-        handleUpdateNotes: async (
+        handleUpdateNotes: (
             previousNotes: string,
             transcript: string
-        ): Promise<HandleUpdateNotesResponse> => {
-            let notes: string[] = previousNotes.split(/\n/);
-
-            while (true) {
-                let diffRaw;
-                try {
-                    diffRaw = await generateDiff(session, notes, transcript);
-                } catch (e) {
-                    if (
-                        e instanceof Error &&
-                        e.cause === ERROR_CAUSE_USER_ABORT
-                    )
-                        return "Aborted";
-                    throw e;
+        ): [() => void, Promise<HandleUpdateNotesResponse>] => {
+            const [session, sessionReady] = requestLLMSession(
+                (chunk: string) => {},
+                {
+                    sessionOptions: {
+                        systemPrompt: generateDiffSystemPrompt,
+                    },
                 }
-                console.log("Received diffRaw:", diffRaw);
+            );
+            return [
+                session.abort_prompt,
+                sessionReady.then(async () => {
+                    let notes: string[] = previousNotes.split(/\n/);
 
-                const diffCommands = parseDiff(diffRaw);
-                if (diffCommands instanceof Error) return diffCommands;
+                    // Get previous context (last 1024 chars of accumulated transcript)
+                    const previousContext = accumulatedTranscript.slice(
+                        -PREVIOUS_CONTEXT_LEN_CHARS
+                    );
 
-                if (diffCommands.length === 0) break;
+                    // Update accumulated transcript for next iteration
+                    accumulatedTranscript = (
+                        accumulatedTranscript +
+                        "\n" +
+                        transcript
+                    ).slice(-PREVIOUS_CONTEXT_LEN_CHARS * 2);
 
-                const finalNotes = applyDiff(notes, diffCommands);
-                if (finalNotes instanceof Error) return finalNotes;
+                    while (true) {
+                        let diffRaw;
+                        try {
+                            diffRaw = await generateDiff(
+                                session,
+                                notes,
+                                previousContext,
+                                transcript
+                            );
+                            session.delete_session();
+                        } catch (e) {
+                            session.delete_session();
+                            if (
+                                e instanceof Error &&
+                                e.cause === ERROR_CAUSE_USER_ABORT
+                            )
+                                return "Aborted";
+                            throw e;
+                        }
+                        console.log("Received diffRaw:", diffRaw);
 
-                callback(finalNotes.join("\n"));
+                        const diffCommands = parseDiff(diffRaw);
+                        if (diffCommands instanceof Error) return diffCommands;
 
-                // For now, only let LLM go through one sweep of changes.
-                break;
+                        if (diffCommands.length === 0) break;
+
+                        const finalNotes = applyDiff(notes, diffCommands);
+                        if (finalNotes instanceof Error) return finalNotes;
+
+                        callback(finalNotes.join("\n"));
+
+                        // For now, only let LLM go through one sweep of changes.
+                        break;
+                    }
+                    return "Ok";
+                }),
+            ];
+        },
+    };
+}
+
+// #############################
+// # ORDINARY NOTES GENERATION #
+// #############################
+
+export const generateSystemPromptFirst =
+    "You are a real-time lecture note taker. Create concise, well-structured notes from the following lecture transcript chunk. Focus on key concepts, definitions, and important relationships. Use markdown formatting with headers (##), bullet points (-), and **bold** for key terms. Keep bullet points SHORT and CONCISE - synthesize rather than transcribe. Focus only on information explicitly mentioned in the transcript. Output only the notes in markdown with no additional commentary.";
+
+export const generateSystemPromptUpdate =
+    "You are a real-time lecture note taker. Update the previous notes with new information from the latest transcript chunk. Create SHORT, CONCISE bullet points that synthesize key concepts rather than copying transcript text. Use markdown formatting (headers ##, bullets -, **bold** for key terms). Only include information explicitly mentioned in the transcript chunks. Do not add external knowledge. Keep notes coherent and well-structured. Output only the updated notes in markdown with no additional commentary.";
+
+export function createUpdateNotesSession(callback: (notes: string) => void): {
+    handleUpdateNotes: (
+        notes: string,
+        transcript_chunk: string
+    ) => [() => void, Promise<HandleUpdateNotesResponse>];
+} {
+    let pastTranscript: string = "";
+    return {
+        handleUpdateNotes: (notes: string, transcript_chunk: string) => {
+            let systemPrompt: string;
+            let user_message: string;
+
+            if (notes.trim().length === 0) {
+                systemPrompt = generateSystemPromptFirst;
+                user_message = `Create markdown notes for this transcript chunk:\n\n${transcript_chunk}`;
+            } else {
+                systemPrompt = generateSystemPromptUpdate;
+                const previousChunkInfo =
+                    pastTranscript.length > 0
+                        ? `Past Transcript:\n\n...\n${pastTranscript}\n\n\n\n`
+                        : "";
+                user_message = `Update these notes using the new transcript chunk:\n\n\n\n${previousChunkInfo}Previous Notes:\n\n${notes}\n\n\n\nNew Transcript Chunk:\n\n${transcript_chunk}`;
             }
-            return "Ok";
+            user_message += "/no_think";
+
+            const [session, sessionReady] = requestLLMSession(
+                (chunk: string) => {},
+                {
+                    sessionOptions: { systemPrompt },
+                }
+            );
+
+            pastTranscript = (pastTranscript + "\n" + transcript_chunk).slice(
+                -PREVIOUS_CONTEXT_LEN_CHARS
+            );
+            return [
+                session.abort_prompt,
+                sessionReady
+                    .then(async (): Promise<HandleUpdateNotesResponse> => {
+                        const result = await session.prompt(user_message);
+                        callback(result.trim());
+                        session.delete_session();
+                        return "Ok";
+                    })
+                    .catch((e): HandleUpdateNotesResponse => {
+                        session.delete_session();
+                        if (
+                            e instanceof Error &&
+                            e.cause === ERROR_CAUSE_USER_ABORT
+                        )
+                            return "Aborted";
+                        throw e;
+                    }),
+            ];
         },
     };
 }

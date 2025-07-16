@@ -7,8 +7,11 @@ import {
     LlamaChatSessionOptions,
     LlamaCompletion,
     LlamaCompletionGenerationOptions,
+    LlamaCompletionOptions,
     LlamaContext,
     LlamaContextOptions,
+    LlamaText,
+    Token,
     getLlama,
 } from "node-llama-cpp";
 import { retrieveContext } from "./rag"; // Import RAG function
@@ -102,6 +105,7 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
     // console.log("AI: " + a2);
 
     const unexpectedOptions: string[] = ["onTextChunk", "onToken", "signal"];
+    type UnexpectedOptionsType = "onTextChunk" | "onToken" | "signal";
     const abortControllerMap: Map<string, AbortController> = new Map();
 
     // LLM Completions
@@ -111,32 +115,38 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
         async (
             _event,
             queryId: string,
-            prompt: string,
-            generationOptions: LlamaCompletionGenerationOptions
+            prompt: Token[] | string | LlamaText,
+            options: {
+                contextOptions?: LlamaContextOptions;
+                completionOptions?: Omit<
+                    LlamaCompletionOptions,
+                    "contextSequence"
+                >;
+                generationOptions?: Omit<
+                    LlamaCompletionGenerationOptions,
+                    UnexpectedOptionsType
+                >;
+            }
         ) => {
             if (abortControllerMap.has(queryId))
                 throw new Error(
                     `[create-llm-completion] Duplicate queryID ${queryId}`
                 );
 
-            for (const unexpectedOption of unexpectedOptions)
-                if (unexpectedOption in generationOptions)
-                    throw new Error(
-                        `create-llm-completion did not expect generation options to include ${unexpectedOption}`
-                    );
-
             const context = await model.createContext({
                 contextSize: 8192,
+                ...options.contextOptions,
             });
             const completion = new LlamaCompletion({
                 contextSequence: context.getSequence(),
+                ...options.completionOptions,
             });
 
             const abortController = new AbortController();
             abortControllerMap.set(queryId, abortController);
 
             console.log("Awaiting generation");
-            void (await completion.generateCompletion(prompt, {
+            const resp = await completion.generateCompletion(prompt, {
                 maxTokens: 4096, // Arbitrary limit
                 onTextChunk(text: string) {
                     if (text)
@@ -147,8 +157,8 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                         );
                 },
                 signal: abortController.signal,
-                ...generationOptions,
-            }));
+                ...options.generationOptions,
+            });
 
             // Empty string signifying end of generation
             mainWindow.webContents.send("llm-completion-response", queryId, "");
@@ -158,6 +168,8 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                 throw new Error(
                     `Abort failed at the end of create-llm-completion for query ${queryId}`
                 );
+
+            return resp;
         }
     );
 
@@ -193,11 +205,11 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
 
             const context = await model.createContext({
                 contextSize: 8192,
-                ...(options.contextOptions || {}),
+                ...options.contextOptions,
             });
             const session = new LlamaChatSession({
                 contextSequence: context.getSequence(),
-                ...(options.sessionOptions || {}),
+                ...options.sessionOptions,
             });
 
             sessionMap.set(sessionId, {
