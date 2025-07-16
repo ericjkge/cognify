@@ -99,7 +99,8 @@ contextBridge.exposeInMainWorld('api', {
   },
   loadQuestionModel: (model_path: string) => {
     ipcRenderer.send("question-model-reload", model_path);
-  }
+  },
+  clearStorage: () => ipcRenderer.invoke('clear-storage'),
 });
 
 // Expose ipcRenderer

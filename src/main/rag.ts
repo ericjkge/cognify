@@ -1,5 +1,6 @@
 import {
     Settings,
+    SentenceSplitter,
     VectorStoreIndex,
     MetadataMode,
     storageContextFromDefaults,
@@ -33,6 +34,12 @@ export async function initializeRag() {
             modelType: "sentence-transformers/all-MiniLM-L6-v2"
         });
 
+        // Manually set SentenceSplitter to control chunk size
+        Settings.nodeParser = new SentenceSplitter({
+            chunkSize: 256,
+            chunkOverlap: 32,
+        });
+
         // Create storage context (automatically loads existing data if present)
         storageContext = await storageContextFromDefaults({
             persistDir: persistDir
@@ -55,7 +62,7 @@ export async function initializeRag() {
     }
 }
 
-// Helper: Write or update indexed_documents.json
+// Helper: Write or update indexed_documents.json (for UI display)
 async function saveIndexedDocument(doc: any) {
     const file = path.join(persistDir, 'indexed_documents.json');
     let docs = [];
@@ -106,16 +113,69 @@ export async function indexDocument(filePath: string): Promise<number> {
             return 0;
         }
 
+        // Debug (check sentenceSplitter chunk sizes before indexing)
+        console.log("RAG: Analyzing document chunks before indexing...");
+        let totalChunks = 0;
+        let chunkSizes: number[] = [];
+        
+        for (const doc of documents) {
+            // Split document into nodes using the configured node parser
+            const nodes = await Settings.nodeParser.getNodesFromDocuments([doc]);
+            totalChunks += nodes.length;
+            
+            for (const node of nodes) {
+                const chunkText = node.getContent(MetadataMode.NONE);
+                const chunkSize = chunkText.length; // Character count
+                chunkSizes.push(chunkSize);
+            }
+        }
+        
+        if (chunkSizes.length > 0) {
+            const avgChunkSize = chunkSizes.reduce((a, b) => a + b, 0) / chunkSizes.length;
+            const minChunkSize = Math.min(...chunkSizes);
+            const maxChunkSize = Math.max(...chunkSizes);
+            
+            console.log(`RAG: Chunk analysis:`);
+            console.log(`  - Total chunks: ${totalChunks}`);
+            console.log(`  - Average chunk size: ${avgChunkSize.toFixed(0)} characters`);
+            console.log(`  - Min chunk size: ${minChunkSize} characters`);
+            console.log(`  - Max chunk size: ${maxChunkSize} characters`);
+            console.log(`  - Configured chunk size: 256 tokens`);
+            console.log(`  - Sample chunk sizes: ${chunkSizes.slice(0, 5).join(', ')} characters`);
+        }
+
         if (vectorIndex) {
-            // Add documents to existing index
             console.log("RAG: Adding documents to existing index...");
+            
+            // Manually chunk documents
+            let allNodes = [];
             for (const doc of documents) {
-                vectorIndex.insert(doc);
+                const nodes = await Settings.nodeParser.getNodesFromDocuments([doc]);
+                allNodes.push(...nodes);
+            }
+
+            console.log(`RAG: Created ${allNodes.length} nodes from ${documents.length} documents`);
+
+            // Add pre-chunked nodes to existing index
+            for (const node of allNodes) {
+                vectorIndex.insert(node);
             }
         } else {
-            // Create index with storage context (automatically loads existing data if present)
             console.log("RAG: Creating/loading index with documents...");
-            vectorIndex = await VectorStoreIndex.fromDocuments(documents, {
+            
+            // Manually chunk documents
+            console.log("RAG: Manually chunking documents with configured node parser...");
+            let allNodes = [];
+            for (const doc of documents) {
+                const nodes = await Settings.nodeParser.getNodesFromDocuments([doc]);
+                allNodes.push(...nodes);
+            }
+            
+            console.log(`RAG: Created ${allNodes.length} nodes from ${documents.length} documents`);
+            
+            // Create index with pre-chunked nodes (NOTE: using init instead of fromDocuments because buggy chunking)
+            vectorIndex = await VectorStoreIndex.init({
+                nodes: allNodes,
                 storageContext: storageContext
             });
         }
@@ -161,16 +221,23 @@ export async function retrieveContext(query: string, topK = 3): Promise<Document
     const documentChunks: DocumentChunk[] = results.map((nodeWithScore, i) => ({
         id: nodeWithScore.node.id_,
         documentId: nodeWithScore.node.metadata?.file_name || `doc_${i}`,
-        text: nodeWithScore.node.getContent(MetadataMode.LLM),
+        text: nodeWithScore.node.getContent(MetadataMode.LLM), // LLM mode only adds ~100 extra char
         metadata: nodeWithScore.node.metadata,
         score: nodeWithScore.score,
     }));
 
+    // Debug: Log chunk sizes in retrieved results
     console.log(`RAG: Retrieved ${documentChunks.length} context chunks.`);
+    if (documentChunks.length > 0) {
+        const chunkSizes = documentChunks.map(chunk => chunk.text.length);
+        const avgSize = chunkSizes.reduce((a, b) => a + b, 0) / chunkSizes.length;
+        console.log(`RAG: Retrieved chunk sizes - Avg: ${avgSize.toFixed(0)} chars, Sizes: [${chunkSizes.join(', ')}]`);
+    }
+    
     return documentChunks;
 }
 
-// New: function to get indexed document info
+// New: function to get indexed document info (for UI display)
 export async function getIndexedDocuments() {
     try {
         const file = path.join(persistDir, 'indexed_documents.json');
@@ -181,20 +248,22 @@ export async function getIndexedDocuments() {
     }
 }
 
-// New: function to clear storage (need to initialize first for persistDir and then reinitialize later on)
+// New: function to clear storage (need to initialize first for persistDir but automatically reinitializes later on)
 export async function clearStorage(): Promise<void> {
     try {
         await fs.rm(persistDir, { recursive: true, force: true });
         vectorIndex = null;
         storageContext = null;
         console.log("RAG: Storage cleared successfully");
+        await initializeRag();
+        console.log("RAG: Re-initialized after clearing storage");
     } catch (error) {
         console.error("RAG: Failed to clear storage:", error);
         throw error;
     }
 }
 
-// New: function to get storage info
+// New: function to get storage info (UNUSED)
 export async function getStorageInfo(): Promise<{
     storageDir: string;
     hasIndex: boolean;

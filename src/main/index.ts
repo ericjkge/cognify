@@ -221,6 +221,11 @@ const createWindow = () => {
         return await getIndexedDocuments();
     });
 
+    ipcMain.handle("clear-storage", async () => {
+        const { clearStorage } = await import("./rag");
+        return await clearStorage();
+    });
+
     // Prepare questions
     prepareQuestion(mainWindow);
 
