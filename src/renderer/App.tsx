@@ -36,6 +36,7 @@ declare global {
             indexDocument: (filePath: string) => Promise<number>;
             retrieveContext: (query: string, topK?: number) => Promise<any[]>;
             getIndexedDocuments: () => Promise<any[]>;
+            clearStorage: () => Promise<void>;
 
             // Concept Functions
             extractConcepts: (

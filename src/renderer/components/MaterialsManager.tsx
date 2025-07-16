@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FileUp, FolderUp, RefreshCw, FileText, Folder } from 'lucide-react';
+import { FileUp, FolderUp, RefreshCw, FileText, Folder, Trash2 } from 'lucide-react';
 
 interface IndexedDoc {
   id: string;
@@ -109,6 +109,15 @@ const MaterialsManager: React.FC<MaterialsManagerProps> = ({ onMaterialsUpdated 
     }
   };
 
+  // Clear storage handler
+  const handleClearStorage = async () => {
+    await window.api.clearStorage();
+    await fetchIndexedDocs();
+    setSelectedFile(null);
+    setIndexingStatus('Storage cleared.');
+    setIndexedChunks(0);
+  };
+
   return (
     <div className="materials-manager">
       <div className="materials-header">
@@ -146,6 +155,14 @@ const MaterialsManager: React.FC<MaterialsManagerProps> = ({ onMaterialsUpdated 
           <span className="button-text">
             {isIndexing ? 'Indexing...' : 'Index Materials'}
           </span>
+        </button>
+        <button
+          className="material-button danger"
+          disabled={indexedDocs.length === 0}
+          onClick={handleClearStorage}
+        >
+          <Trash2 className="button-icon" size={18} />
+          <span className="button-text">Clear Storage</span>
         </button>
       </div>
 
