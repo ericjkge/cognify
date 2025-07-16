@@ -1,0 +1,7 @@
+onlyBuiltDependencies:
+  - '@tailwindcss/oxide'
+  - canvas
+  - electron
+  - esbuild
+  - node-llama-cpp
+  - tree-sitter

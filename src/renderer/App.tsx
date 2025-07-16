@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, {
+    useState,
+    useEffect,
+    useRef,
+    useCallback,
+    SetStateAction,
+} from "react";
 
 import "./styles/App.css"; // Basic styling
 
@@ -7,13 +13,27 @@ import SettingsView from "./components/SettingsView";
 import { Concept, Quiz, AppSettings } from "../shared/types";
 import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.bubble.css";
+import MDEditor from "@uiw/react-md-editor";
+
 import QuestionView from "./components/QuestionView";
 import { ipcRenderer } from "electron";
-import { requestLLMCompletion } from "./utils/llm";
+import { ERROR_CAUSE_USER_ABORT, requestLLMCompletion } from "./utils/llm";
 import clsx from "clsx";
-import { NotebookPen, Library, MessageSquare, Captions, Mic, Settings } from 'lucide-react';
-import { marked } from "marked";
-import DOMPurify from "dompurify";
+import {
+    NotebookPen,
+    Library,
+    MessageSquare,
+    Captions,
+    Mic,
+    Settings,
+} from "lucide-react";
+import SaveBar from "./components/SaveBar";
+import {
+    createUpdateNotesSession,
+    createDiffUpdateNotesSession,
+    TARGET_TRANSCRIPT_LEN_CHARS,
+} from "./utils/notesGeneration";
+import { Deferred } from "./utils/deferred";
 
 // Define the API shape based on preload script
 declare global {
@@ -68,10 +88,16 @@ declare global {
             loadQuestionModel: (model_path: string) => void;
         };
         ipcRenderer: {
-            on: (...args: Parameters<typeof ipcRenderer.on>) => void;
-            off: (...args: Parameters<typeof ipcRenderer.off>) => void;
+            on: (
+                ...args: Parameters<typeof ipcRenderer.on>
+            ) => Electron.IpcRenderer;
+            off: (
+                ...args: Parameters<typeof ipcRenderer.off>
+            ) => Electron.IpcRenderer;
             send: (...args: Parameters<typeof ipcRenderer.send>) => void;
-            invoke: (...args: Parameters<typeof ipcRenderer.invoke>) => void;
+            invoke: (
+                ...args: Parameters<typeof ipcRenderer.invoke>
+            ) => Promise<any>;
         };
     }
 }
@@ -84,8 +110,15 @@ function App() {
 
     // Basic transcript and recording state
     const [isRecording, setIsRecording] = useState(false);
-    const [transcript, setTranscript] = useState<string>("");
-    const [notes, setNotes] = useState("Waiting to generate notes...");
+
+    const [transcript, setTranscript] = useState("");
+    const [transcriptFile, setTranscriptFile] = useState("");
+    const [transcriptModified, setTranscriptModified] = useState(false);
+
+    const [notes, setNotes] = useState("");
+    const [notesFile, setNotesFile] = useState("");
+    const [notesModified, setNotesModified] = useState(false);
+
     const [generateNotesAbortFn, setGenerateNotesAbortFn] = useState<
         null | (() => void)
     >(null);
@@ -187,12 +220,12 @@ function App() {
                     setActiveTab("materials");
                 } else if (event.key === "3") {
                     event.preventDefault();
-                //     setActiveTab("concepts");
-                // } else if (event.key === "4") {
-                //     event.preventDefault();
-                //     setActiveTab("quiz");
-                // } else if (event.key === "5") {
-                //     event.preventDefault();
+                    //     setActiveTab("concepts");
+                    // } else if (event.key === "4") {
+                    //     event.preventDefault();
+                    //     setActiveTab("quiz");
+                    // } else if (event.key === "5") {
+                    //     event.preventDefault();
                     setActiveTab("question");
                 }
             }
@@ -229,8 +262,8 @@ function App() {
     // --- Audio Recording Logic ---
     const startRecording = async () => {
         window.api?.startWhisper(); // Start Whisper process
-        setTranscript(""); // Reset transcript on new recording
-        setNotes(""); // Reset notes
+        // setTranscript(""); // Reset transcript on new recording
+        // setNotes(""); // Reset notes
         setConcepts([]); // Reset concepts
         setQuiz(null); // Reset quiz
         setSessionId(`session_${Date.now()}`); // New session ID
@@ -257,12 +290,67 @@ function App() {
     };
 
     // --- Note Generation ---
+    function createTranscriptIterator() {
+        // Part 1: Yield out transcript one element at a time
+
+        const transcriptLinesRaw = transcript.split("\n");
+        let currentChunk = transcriptLinesRaw.pop() || "";
+
+        const transcriptLines = transcriptLinesRaw
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0);
+        transcriptLinesRaw.length = 0;
+
+        let transcriptIdx = 0;
+
+        // Part 2: Stream directly from transcript streamer
+
+        let newLineDeferred: Deferred<string> = new Deferred();
+
+        const cleanup = window.api.onTranscriptUpdate((chunk) => {
+            currentChunk += chunk;
+            const chunkLinesRaw = currentChunk.split("\n");
+            currentChunk = chunkLinesRaw.pop() || "";
+
+            const chunkLines = chunkLinesRaw
+                .map((s) => s.trim())
+                .filter((s) => s.length > 0);
+            if (chunkLines.length > 0) {
+                transcriptLines.push(...chunkLines);
+                newLineDeferred.resolve(chunkLines[0]);
+                newLineDeferred = new Deferred();
+            }
+        });
+
+        return {
+            getNextTranscript: async () => {
+                if (transcriptIdx >= transcriptLines.length) {
+                    transcriptIdx = 0;
+                    transcriptLines.length = 0;
+                    await newLineDeferred.promise;
+                }
+                if (transcriptIdx < transcriptLines.length) {
+                    const result = transcriptLines[transcriptIdx];
+                    transcriptLines[transcriptIdx] = ""; // cleared so it can possibly be deallocated
+                    transcriptIdx += 1;
+                    return result;
+                }
+                throw new Error(
+                    "Transcript Iterator did not properly wait for transcript to be extended."
+                );
+            },
+            abort: () => {
+                newLineDeferred.reject(
+                    new Error("Use aborted operation", {
+                        cause: ERROR_CAUSE_USER_ABORT,
+                    })
+                );
+            },
+            cleanup,
+        };
+    }
 
     const handleGenerateNotes = async () => {
-        if (!transcript) {
-            alert("No transcript available to generate notes from.");
-            return;
-        }
         if (!window.api) {
             alert("API not available.");
             return;
@@ -270,47 +358,84 @@ function App() {
 
         setStatus("Generating Notes...");
 
-        const prompt = `You are an expert note-taking assistant for STEM lectures. Given the following lecture transcript, generate concise, structured notes in Markdown format.
+        let curNotes = notes;
 
-Some instructions:
- * Be as concise as possible and only include the most important information.
- * Include content based on only the transcript and not your external knowledge.
- * Do not include an explanation.
-
-Lecture Transcript:
----
-${transcript}
----
-
-<think></think>
-
-Notes:
-`;
-
-        let generatedNotes = "";
-        const abortFn = requestLLMCompletion(prompt, (chunk: string) => {
-            console.log(`App.tsx received ${chunk}`);
-            if (!chunk) {
-                // console.log("full notes:", generatedNotes);
-                setGenerateNotesAbortFn(null);
-                setStatus("Done");
-                return;
+        const { handleUpdateNotes } = createDiffUpdateNotesSession(
+            (newNotes: string) => {
+                curNotes = newNotes;
+                setNotes(newNotes);
             }
-            generatedNotes += chunk;
-            const parsedResult = marked.parse(
-                generatedNotes.replace(
-                    /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]/,
-                    ""
-                ) // see https://marked.js.org/
-            );
-            if (parsedResult instanceof Promise)
-                parsedResult.then(parsedStr => setNotes(DOMPurify.sanitize(parsedStr)));
-            else
-                setNotes(parsedResult);
-        }, {
-        });
-        setGenerateNotesAbortFn((_) => abortFn);
+        );
+        const transcriptIterator = createTranscriptIterator();
+        function cleanup() {
+            transcriptIterator.cleanup();
+        }
 
+        const runningTranscript: string[] = [];
+        let runningTranscriptLength = 0; // total length of all strings in runningTranscript
+        for (;;) {
+            let transcriptSegment: string;
+            try {
+                setGenerateNotesAbortFn((_) => transcriptIterator.abort);
+                transcriptSegment =
+                    await transcriptIterator.getNextTranscript();
+            } catch (e) {
+                setGenerateNotesAbortFn(null);
+                if (e instanceof Error && e.cause === ERROR_CAUSE_USER_ABORT)
+                    setStatus("Aborted by user");
+                else {
+                    cleanup();
+                    setStatus(String(e));
+                    throw e;
+                }
+                break;
+            }
+
+            if (!transcriptSegment.endsWith("\n")) transcriptSegment += "\n";
+            if (
+                runningTranscriptLength + transcriptSegment.length <=
+                TARGET_TRANSCRIPT_LEN_CHARS
+            ) {
+                runningTranscriptLength += transcriptSegment.length;
+                runningTranscript.push(transcriptSegment);
+                continue;
+            }
+
+            const transcript = runningTranscript.join("");
+            runningTranscript.length = 0;
+            runningTranscript.push(transcriptSegment);
+            runningTranscriptLength = transcriptSegment.length;
+
+            if (transcript.length === 0) continue;
+
+            console.log("Updating notes...");
+            const [abortFn, handleUpdateNotesPromise] = handleUpdateNotes(
+                curNotes,
+                transcript
+            );
+            // setNotes
+            setGenerateNotesAbortFn((_) => abortFn);
+
+            const result = await handleUpdateNotesPromise;
+            console.log("Generate Notes:", result);
+
+            switch (result) {
+                case "Ok":
+                    continue; // Continue the infinite loop
+                case "Aborted":
+                    setGenerateNotesAbortFn(null);
+                    setStatus("Aborted by User");
+                    break;
+                default:
+                    setGenerateNotesAbortFn(null);
+                    setStatus(`${result.name}: ${result.message}`);
+                    console.error(result);
+                    break; // Is this error properly handled?
+            }
+            break; // Mandatory so that loop breaks after result is Abort or Error
+        }
+
+        cleanup();
         return;
 
         try {
@@ -333,7 +458,6 @@ Notes:
     };
 
     const handleGenerateNotesAbort = () => {
-        console.log("what is", generateNotesAbortFn);
         if (generateNotesAbortFn) generateNotesAbortFn();
         setGenerateNotesAbortFn(null);
     };
@@ -449,23 +573,39 @@ Notes:
 
                 <nav className="main-nav">
                     <ul>
-                        <li className={activeTab === "transcript" ? "active" : ""}>
-                            <button onClick={() => setActiveTab("transcript")}> 
-                                <span className="nav-icon"><Captions size={18} /></span>
+                        <li
+                            className={
+                                activeTab === "transcript" ? "active" : ""
+                            }
+                        >
+                            <button onClick={() => setActiveTab("transcript")}>
+                                <span className="nav-icon">
+                                    <Captions size={18} />
+                                </span>
                                 <span className="nav-text">Transcript</span>
                                 <span className="shortcut">⌘1</span>
                             </button>
                         </li>
-                        <li className={activeTab === "materials" ? "active" : ""}>
-                            <button onClick={() => setActiveTab("materials")}> 
-                                <span className="nav-icon"><Library size={18} /></span>
+                        <li
+                            className={
+                                activeTab === "materials" ? "active" : ""
+                            }
+                        >
+                            <button onClick={() => setActiveTab("materials")}>
+                                <span className="nav-icon">
+                                    <Library size={18} />
+                                </span>
                                 <span className="nav-text">Materials</span>
                                 <span className="shortcut">⌘2</span>
                             </button>
                         </li>
-                        <li className={activeTab === "question" ? "active" : ""}>
-                            <button onClick={() => setActiveTab("question")}> 
-                                <span className="nav-icon"><MessageSquare size={18} /></span>
+                        <li
+                            className={activeTab === "question" ? "active" : ""}
+                        >
+                            <button onClick={() => setActiveTab("question")}>
+                                <span className="nav-icon">
+                                    <MessageSquare size={18} />
+                                </span>
                                 <span className="nav-text">Questions</span>
                                 <span className="shortcut">⌘3</span>
                             </button>
@@ -514,7 +654,6 @@ Notes:
                     <button
                         className="material-button accent"
                         onClick={handleGenerateNotes}
-                        disabled={isRecording || !transcript}
                         title="Generate Notes (⌘G)"
                     >
                         <NotebookPen className="button-icon" size={18} />
@@ -539,10 +678,17 @@ Notes:
             {renderAppHeader()}
 
             <main className="app-main">
-                <div className="status-bar">
-                    <div className="session-status-group">
-                        <span className="session-info">Session: {sessionId}</span>
-                        <span className="status-message">Status: {status}</span>
+                <div className="status-bar text-nowrap w-full flex">
+                    <div
+                        className="session-status-group min-w-0 overflow-x-scroll"
+                        style={{ scrollbarWidth: "none" }}
+                    >
+                        <p className="session-info inline-block">
+                            Session: {sessionId}
+                        </p>
+                        <p className="status-message inline-block">
+                            Status: {status}
+                        </p>
                     </div>
                     {renderTranscriptControls()}
                 </div>
@@ -557,24 +703,70 @@ Notes:
                         }
                     >
                         <div className="transcript-panel">
-                            <h2 className="transcript-panel-title">Generated Notes</h2>
-                            <ReactQuill
+                            <h2 className="transcript-panel-title">
+                                Generated Notes
+                            </h2>
+                            <SaveBar
+                                fileName={notesFile}
+                                setFileName={setNotesFile}
+                                fileContents={notes}
+                                setFileContents={setNotes}
+                                fileModified={notesModified}
+                                setFileModified={setNotesModified}
+                                fileFormats={[
+                                    {
+                                        name: "Markdown",
+                                        extensions: [
+                                            "md",
+                                            "mkd",
+                                            "mdown",
+                                            "markdown",
+                                        ],
+                                    },
+                                ]}
+                                saveTitle="Save Notes"
+                                uploadTitle="Upload Notes"
+                            />
+                            <MDEditor
                                 className="transcript-quill"
-                                theme="bubble"
                                 value={notes}
-                                onChange={setNotes}
-                                placeholder="Waiting to generate notes..."
-                                readOnly={false}
+                                onChange={(value) => {
+                                    setNotes(value || "");
+                                    setNotesModified(true);
+                                }}
+                                preview="edit"
+                                hideToolbar={true}
                             />
                         </div>
                         <div className="transcript-panel">
-                            <h2 className="transcript-panel-title">Live Transcript</h2>
-                            <ReactQuill
+                            <h2 className="transcript-panel-title">
+                                Live Transcript
+                            </h2>
+                            <SaveBar
+                                fileName={transcriptFile}
+                                setFileName={setTranscriptFile}
+                                fileContents={transcript}
+                                setFileContents={setTranscript}
+                                fileModified={transcriptModified}
+                                setFileModified={setTranscriptModified}
+                                fileFormats={[
+                                    { name: "Text", extensions: ["txt"] },
+                                ]}
+                                saveTitle="Save Transcript"
+                                uploadTitle="Upload Transcript"
+                            />
+                            <MDEditor
                                 className="transcript-quill"
-                                theme="bubble"
                                 value={transcript}
-                                readOnly={true}
-                                placeholder="Start recording to begin live transcription..."
+                                textareaProps={{
+                                    disabled: true,
+                                }}
+                                onChange={(newTranscript) => {
+                                    setTranscript(newTranscript || "");
+                                    setTranscriptModified(true);
+                                }}
+                                preview="edit"
+                                hideToolbar={true}
                             />
                         </div>
                     </div>

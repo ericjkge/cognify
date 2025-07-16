@@ -30,7 +30,7 @@ function AnswerBox({ question, answer, isGenerating = false }: AnswerBoxProps) {
     return (
         <div>
             <div className="flex flex-row-reverse">
-                <p className="m-2 inline-block bg-sky-200 rounded-2xl px-4 py-2">
+                <p className="m-2 inline-block bg-(--primary-light) rounded-2xl px-4 py-2">
                     {question}
                 </p>
             </div>
@@ -51,7 +51,7 @@ function AnswerBox({ question, answer, isGenerating = false }: AnswerBoxProps) {
                 {isGenerating && (
                     <div className="flex justify-center-safe mt-2">
                         <p className="ml-2 text-gray-500">Generating</p>
-                        <div className="animate-spin h-5 w-5 border-2 border-sky-500 rounded-full border-t-transparent align-middle ml-2"></div>
+                        <div className="animate-spin h-5 w-5 border-2 border-(--primary-color) rounded-full border-t-transparent align-middle ml-2"></div>
                     </div>
                 )}
             </div>
@@ -116,7 +116,7 @@ export default function QuestionView() {
     function getLLMSession() {
         if (llmSession.current) return llmSession.current;
         console.log("[QuestionView] Creating LLM session");
-        const session = requestLLMSession((chunk: string) => {
+        const [session, sessionReady] = requestLLMSession((chunk: string) => {
             // console.log("QuestionView received chunk ", chunk);
             if (chunk)
                 setLatestAnswer(({ info }) => ({
@@ -161,7 +161,9 @@ export default function QuestionView() {
                 done: false,
                 info: { question: questionPrompt, answer: "" },
             });
-            getLLMSession().prompt(questionPrompt);
+            // In the future, append "/no_think" to questionPrompt
+            // Currently prompt-llm-session-with-tool adds it already
+            getLLMSession().prompt(questionPrompt, {}, "prompt-llm-session-with-tool");
         }
     };
 
@@ -198,8 +200,8 @@ export default function QuestionView() {
                 />
                 <input
                     className={clsx(
-                        "px-6 py-3 bg-blue-500 text-white font-medium transition-colors",
-                        "hover:bg-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2",
+                        "px-6 py-3 bg-(--primary-color) text-white font-medium transition-colors",
+                        "hover:bg-(--primary-dark) focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2",
                         "disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed"
                     )}
                     type="submit"

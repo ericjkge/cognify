@@ -30,8 +30,8 @@ export async function initializeSpeechRecognition() {
     whisperProcess = spawn(binaryPath, ["-m", modelPath, "--language", "en"]);
 
     whisperProcess.stdout.on("data", (data) => {
-        const text = data.toString().trim();
-        console.log(`[WHISPER] ${text}`);
+        const text = data.toString();
+        console.log(`[WHISPER] ${text.trim()}`);
 
         if (mainWindow) {
             mainWindow.webContents.send("transcript-update", text);
