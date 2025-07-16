@@ -1,7 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { LLMSessionInterface, requestLLMSession } from "../utils/llm";
 import clsx from "clsx";
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 
 interface AnswerBoxInfo {
     question: string;
@@ -12,7 +14,19 @@ interface AnswerBoxProps extends AnswerBoxInfo {
     isGenerating?: boolean;
 }
 
+function mdToHtml(contents: string) {
+    const parsed = marked.parse(
+        contents.replace(/^[\u200B\u200C\u200D\u200E\u200F\uFEFF]/, "")
+    );
+    if (parsed instanceof Promise)
+        throw new Error("Marked return promise instead of string");
+    return parsed;
+}
+
 function AnswerBox({ question, answer, isGenerating = false }: AnswerBoxProps) {
+    const renderedAnswer = useMemo(() => {
+        return DOMPurify.sanitize(mdToHtml(answer));
+    }, [answer]);
     return (
         <div>
             <div className="flex flex-row-reverse">
@@ -21,7 +35,19 @@ function AnswerBox({ question, answer, isGenerating = false }: AnswerBoxProps) {
                 </p>
             </div>
             <div className="m-2 divx-6 py-2">
-                <p>{answer}</p>
+                <div
+                    className={clsx(
+                        "[&_ul]:list-none [&_ul]:list-inside",
+                        "[&_ul]:[&_li]:before:content-['›'] [&_ul]:[&_li]:before:-left-4 [&_ul]:[&_li]:before:top-0.5 [&_ul]:[&_li]:before:text-(--text-light) [&_ul]:[&_li]:before:px-2",
+                        "[&_ol]:list-decimal [&_ol]:list-inside [&_ol]:[&_li]:marker:text-(--text-light)",
+                        "[&_h1]:text-2xl [&_h1]:font-bold",
+                        "[&_h2]:text-xl [&_h2]:font-semibold",
+                        "[&_h3]:text-lg [&_h3]:font-medium"
+                    )}
+                    dangerouslySetInnerHTML={{
+                        __html: renderedAnswer,
+                    }}
+                />
                 {isGenerating && (
                     <div className="flex justify-center-safe mt-2">
                         <p className="ml-2 text-gray-500">Generating</p>
