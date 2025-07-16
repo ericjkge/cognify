@@ -491,6 +491,16 @@ button:disabled {
     border-color: #333333;
 }
 
+.material-button.danger {
+    background-color: #e53935;
+    color: white;
+    border-color: #e53935;
+}
+.material-button.danger:hover:not(:disabled) {
+    background-color: #b71c1c;
+    border-color: #b71c1c;
+}
+
 .button-icon {
     font-size: 1.1rem;
     line-height: 1;

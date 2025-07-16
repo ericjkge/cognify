@@ -27,6 +27,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@huggingface/transformers": "^3.6.3",
     "@llamaindex/core": "^0.6.14",
     "@llamaindex/env": "^0.1.30",
     "@llamaindex/huggingface": "^0.1.18",
