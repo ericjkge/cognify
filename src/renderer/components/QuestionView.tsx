@@ -161,7 +161,9 @@ export default function QuestionView() {
                 done: false,
                 info: { question: questionPrompt, answer: "" },
             });
-            getLLMSession().prompt(questionPrompt);
+            // In the future, append "/no_think" to questionPrompt
+            // Currently prompt-llm-session-with-tool adds it already
+            getLLMSession().prompt(questionPrompt, {}, "prompt-llm-session-with-tool");
         }
     };
 

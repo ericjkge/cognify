@@ -81,7 +81,8 @@ export interface LLMSessionInterface {
     sessionId: string;
     prompt: (
         prompt: string,
-        generationOptions?: LLamaChatPromptOptions
+        generationOptions?: LLamaChatPromptOptions,
+        __temporary_hotfix_channel_override?: string
     ) => Promise<string>;
     abort_prompt: () => void;
     delete_session: () => Promise<void>;
@@ -104,11 +105,13 @@ export function requestLLMSession(
             sessionId,
             prompt: async (
                 prompt: string,
-                generationOptions: LLamaChatPromptOptions = {}
+                generationOptions: LLamaChatPromptOptions = {},
+                __temporary_hotfix_channel_override?: string
             ) => {
                 try {
                     return await window.ipcRenderer.invoke(
-                        "prompt-llm-session",
+                        __temporary_hotfix_channel_override ||
+                            "prompt-llm-session",
                         sessionId,
                         prompt,
                         generationOptions
