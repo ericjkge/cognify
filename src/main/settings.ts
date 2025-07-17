@@ -10,6 +10,7 @@ const settingsPath = path.join(app.getPath('userData'), 'settings.json');
 const defaultSettings: AppSettings = {
     llmModelPath: path.join(app.getAppPath(), 'models', 'llama3-8b-q4.gguf'),
     whisperModelPath: path.join(app.getAppPath(), 'models', 'whisper-tiny.en.bin'),
+    embeddingModelPath: path.join(app.getAppPath(), 'models', 'qwen3-embedding-0.6b-onnx'),
     materialsFolderPath: path.join(app.getPath('documents'), 'Cognify', 'Materials'),
     theme: 'system',
     autoGenerateNotes: false,

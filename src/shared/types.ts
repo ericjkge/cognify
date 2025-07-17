@@ -11,6 +11,7 @@ export interface DocumentChunk {
 export interface AppSettings {
     llmModelPath?: string;
     whisperModelPath?: string;
+    embeddingModelPath?: string;
     materialsFolderPath?: string; // Default folder for RAG
     theme?: 'light' | 'dark' | 'system';
     autoGenerateNotes?: boolean;

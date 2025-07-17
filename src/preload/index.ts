@@ -81,7 +81,7 @@ contextBridge.exposeInMainWorld('api', {
   saveSettings: (newSettings: Partial<AppSettings>): Promise<AppSettings> => {
     return ipcRenderer.invoke('save-settings', newSettings);
   },
-  selectModelFile: (modelType: 'llm' | 'whisper'): Promise<string | null> => {
+  selectModelFile: (modelType: 'llm' | 'whisper' | 'embedding'): Promise<string | null> => {
     return ipcRenderer.invoke('select-model-file', modelType);
   },
   retrieveContext: (query: string, topK: number = 3) => ipcRenderer.invoke("retrieve-context", query, topK),

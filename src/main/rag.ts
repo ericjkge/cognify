@@ -11,10 +11,12 @@ import { TextFileReader } from '@llamaindex/readers/text';
 import { PDFReader } from '@llamaindex/readers/pdf';
 import { DocxReader } from '@llamaindex/readers/docx';
 import { DocumentChunk } from '../shared/types';
+import { getSetting } from './settings';
 import * as path from "path";
 import { promises as fs } from 'fs';
 import { app } from 'electron'; // Option 1: Electron app
 import { homedir } from 'os'; // Option 2: test-rag.ts testing
+import assert from 'assert';
 
 let vectorIndex: VectorStoreIndex | null = null;
 let storageContext: any = null;
@@ -29,10 +31,17 @@ export async function initializeRag() {
         // Make storage directory and parent folders as needed
         await fs.mkdir(persistDir, { recursive: true });
         
-        // Set embedding model globally
-        Settings.embedModel = new HuggingFaceEmbedding({
-            modelType: "sentence-transformers/all-MiniLM-L6-v2"
-        });
+        // Set embedding model globally with fallback
+        const modelPath = getSetting("embeddingModelPath");
+        try {
+            Settings.embedModel = new HuggingFaceEmbedding({
+                modelType: modelPath,
+            });
+        } catch (error) {
+            console.log("RAG: Falling back to default embedding model");
+            Settings.embedModel = new HuggingFaceEmbedding();
+        }
+
 
         // Manually set SentenceSplitter to control chunk size
         Settings.nodeParser = new SentenceSplitter({
@@ -291,5 +300,4 @@ export async function getStorageInfo(): Promise<{
         console.error("RAG: Failed to get storage info:", error);
         throw error;
     }
-} 
-
+}

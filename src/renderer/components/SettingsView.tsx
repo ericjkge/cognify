@@ -43,13 +43,15 @@ const SettingsView: React.FC<SettingsViewProps> = ({ onClose, settings, setSetti
   };
 
   // Handle model path selection
-  const handleSelectModelPath = async (modelType: 'llm' | 'whisper') => {
+  const handleSelectModelPath = async (modelType: 'llm' | 'whisper' | 'embedding') => {
     try {
-      const filePath = await window.api.selectModelFile(modelType);
+      const filePath = await (window.api.selectModelFile as (modelType: 'llm' | 'whisper' | 'embedding') => Promise<string | null>)(modelType);
       if (filePath) {
         setSettings(prev => ({ 
           ...prev, 
-          ...(modelType === 'llm' ? { llmModelPath: filePath } : { whisperModelPath: filePath })
+          ...(modelType === 'llm' ? { llmModelPath: filePath } : 
+              modelType === 'whisper' ? { whisperModelPath: filePath } : 
+              { embeddingModelPath: filePath })
         }));
       }
     } catch (error) {
@@ -127,6 +129,20 @@ const SettingsView: React.FC<SettingsViewProps> = ({ onClose, settings, setSetti
                 readOnly
               />
               <button onClick={() => handleSelectModelPath('whisper')}>Browse</button>
+            </div>
+          </div>
+          
+          <div className="setting-item">
+            <label>Embedding Model Path:</label>
+            <div className="path-selector">
+              <input 
+                type="text" 
+                name="embeddingModelPath" 
+                value={settings.embeddingModelPath || ''} 
+                onChange={handleChange}
+                readOnly
+              />
+              <button onClick={() => handleSelectModelPath('embedding')}>Browse</button>
             </div>
           </div>
         </div>

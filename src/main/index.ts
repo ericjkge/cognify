@@ -273,24 +273,41 @@ const createWindow = () => {
         const title =
             modelType === "llm"
                 ? "Select LLM Model File"
-                : "Select Whisper Model File";
+                : modelType === "whisper"
+                ? "Select Whisper Model File"
+                : "Select Embedding Model Folder";
 
-        const filters =
-            modelType === "llm"
-                ? [{ name: "LLM Models", extensions: ["gguf", "bin", "model"] }]
-                : [{ name: "Whisper Models", extensions: ["bin", "model"] }];
+        if (modelType === "embedding") {
+            // For embedding models, we need to select a folder containing the model files
+            const result = await dialog.showOpenDialog(mainWindow, {
+                properties: ["openDirectory"],
+                title,
+            });
 
-        const result = await dialog.showOpenDialog(mainWindow, {
-            properties: ["openFile"],
-            filters,
-            title,
-        });
+            if (result.canceled || result.filePaths.length === 0) {
+                return null;
+            }
 
-        if (result.canceled || result.filePaths.length === 0) {
-            return null;
+            return result.filePaths[0];
+        } else {
+            // For LLM and Whisper models, we select individual files
+            const filters =
+                modelType === "llm"
+                    ? [{ name: "LLM Models", extensions: ["gguf", "bin", "model"] }]
+                    : [{ name: "Whisper Models", extensions: ["bin", "model"] }];
+
+            const result = await dialog.showOpenDialog(mainWindow, {
+                properties: ["openFile"],
+                filters,
+                title,
+            });
+
+            if (result.canceled || result.filePaths.length === 0) {
+                return null;
+            }
+
+            return result.filePaths[0];
         }
-
-        return result.filePaths[0];
     });
 
     ipcMain.handle(
