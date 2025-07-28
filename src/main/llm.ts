@@ -65,10 +65,82 @@ async function completeSessionWithFollowUp(
 
 export let llmContext: { createSession: any };
 
+// Switch statements for state machine transitions
+enum StreamingState {
+    DETECTING,      // Initial buffering to detect tool calls  
+    BUFFERING_TOOL, // Buffering complete tool call
+    STREAMING,      // Stream text to user
+    COMPLETED       // Tool call processed/regular response finished
+}
+
 interface SessionInfo {
     context: LlamaContext;
     session: LlamaChatSession;
     abortController: AbortController | null; // If this value is not NULL, then the session is already in the process of generating text
+}
+
+// Helper function: detect if buffer contains start of tool call
+function detectToolCall(textBuffer: string): { isToolCall: boolean, shouldBuffer: boolean } {
+    if (textBuffer.length >= 6) {
+        if (textBuffer.startsWith("<tool>")) {
+            return { isToolCall: true, shouldBuffer: false };
+        } else {
+            return { isToolCall: false, shouldBuffer: false };
+        }
+    }
+    return { isToolCall: false, shouldBuffer: true };
+}
+
+// Helper function: parse tool call and extract parameters
+function parseToolCall(textBuffer: string): { success: boolean, params?: any, error?: string } {
+    const toolMatch = textBuffer.match(/<tool>search_context<\/tool>\s*<parameters>(.*?)<\/parameters>/s);
+    if (!toolMatch) {
+        return { success: false, error: "Invalid tool call format" };
+    }
+    
+    try {
+        const params = JSON.parse(toolMatch[1]);
+        return { success: true, params };
+    } catch (error) {
+        return { success: false, error: "Failed to parse tool parameters" };
+    }
+}
+
+// Helper function: execute search queries
+async function executeSearchQueries(params: any): Promise<string> {
+    const queries: string[] = [];
+
+    if (params.query1) queries.push(params.query1);
+    if (params.query2) queries.push(params.query2);
+    if (params.query3) queries.push(params.query3);
+    
+    if (queries.length === 0) {
+        throw new Error("No valid queries found in parameters");
+    }
+    
+    console.log(`Executing ${queries.length} search queries:`, queries);
+    
+    // Execute all queries in parallel
+    const searchPromises = queries.map(query => searchContext(query));
+    const results = await Promise.all(searchPromises);
+    
+    // Combine results
+    let combinedResults = "";
+    results.forEach((result, index) => {
+        if (result && result !== "No relevant context found.") {
+            combinedResults += `\n--- Search Result ${index + 1} (Query: "${queries[index]}") ---\n${result}\n`;
+        }
+    });
+    
+    return combinedResults || "No relevant context found from any queries.";
+}
+
+// Helper function: create follow-up prompt
+function createFollowUpPrompt(searchResults: string, errorMessage?: string): string {
+    if (errorMessage) {
+        return `I encountered an error: ${errorMessage}. Please continue helping the user with your general knowledge.`;
+    }
+    return `Based on the search results:${searchResults}\n\nPlease continue helping the user.`;
 }
 
 export async function initializeLLM(mainWindow: BrowserWindow) {
@@ -250,178 +322,146 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                 );
 
             // Simplified system prompt with direct tool description
-            const systemPrompt = `/no_think You are a helpful AI assistant with access to the user's documents through a search function. If at any point you are unsure about a term the user is asking, are unable to give a single clear answer,
-            or otherwise need additional details or context, you can search for specific information in the indexed documents using the search_context tool by responding with:
+            const systemPrompt = `/no_think 
+            
+            You are a helpful Q&A chatbot with access to the user's documents through a search function. When the user asks about topics that might be covered in their materials, use the search_context tool to find relevant information.
+
+            **When to search:**
+            - Questions about specific concepts, terms, or topics
+            - Requests for definitions, explanations, or details
+            - Comparative questions ("compare X and Y", "difference between A and B")
+            - Questions where you need current/specific information from their materials
+
+            **How to structure searches:**
+            - Use 1 query for simple, focused questions
+            - Use 2-3 queries for complex or comparative questions
+            - Make each query specific and focused (avoid broad terms)
+            - Use domain-specific terminology when relevant
+
+            **Examples:**
+            - User: "What is photosynthesis?" -> Single query: "photosynthesis process"
+            - User: "Compare mitosis and meiosis" -> Two queries: "mitosis cell division" and "meiosis cell division"
+            - User: "How do neural networks learn?" -> Single query: "neural network learning training"
+            - User: "Explain the differences between TCP and UDP protocols" -> Two queries: "TCP protocol characteristics" and "UDP protocol characteristics"
+
+            Call the tool using this format:
 
             <tool>search_context</tool>
             <parameters>
             {
-                "query": "your search query"
+                "query1": "first query",
+                "query2": "second query if needed",
+                "query3": "third query if needed"
             }
             </parameters>
 
-            Otherwise, respond directly to the user's question. Do not mention the search function in your responses.
-            
-            ** IMPORTANT **: Your output will be directly displayed as text, so do NOT use Markdown or other formats that need to be rendered.
+            Otherwise, respond directly. Do not mention the search function in your responses.
 
             User: ${prompt}`;
 
             const abortController = new AbortController();
             sessionInfo.abortController = abortController;
 
+            // State machine variables
+            let streamingState = StreamingState.DETECTING;
             let textBuffer = "";
-            let isBuffering = true; // Start by buffering to check for tool call
-            let isToolCall = false;
-
-            let toolCallProcessed = false;  // Track if we've processed a tool call (race conditions)
-            let initialPromptStartTime = Date.now();
+            let toolCallProcessed = false;
             
             void (await sessionInfo.session.prompt(systemPrompt, {
                 maxTokens: 4096, // Arbitrary limit
                 onTextChunk(text: string) {
-                    if (isBuffering) {
-                        textBuffer += text;
+                    textBuffer += text;
 
-                        // If we have enough text to check for tool call
-                        if (textBuffer.length >= 6) {
-                            if (textBuffer.startsWith("<tool>")) {
-                                const toolCallDetectedTime = Date.now();
-                                const initialPromptDuration = toolCallDetectedTime - initialPromptStartTime;
-                                console.log(`LLM: [${sessionId}] Tool call detected after ${initialPromptDuration}ms, buffering full tool call`); // Debug: show tool call start
-
-                                isToolCall = true;
-                                isBuffering = false; // Stop initial buffering phase
-                            } else {
-                                const noToolCallTime = Date.now();
-                                const initialPromptDuration = noToolCallTime - initialPromptStartTime;
-                                console.log(`LLM: [${sessionId}] No tool call detected after ${initialPromptDuration}ms, switching to direct streaming`); // Debug: show streaming start
-
-                                isBuffering = false;
-                                isToolCall = false;
-                                // Send buffered text and start streaming
-                                mainWindow.webContents.send(
-                                    "llm-session-response",
-                                    sessionId,
-                                    textBuffer
-                                );
-                                textBuffer = "";
+                    switch (streamingState) {
+                        case StreamingState.DETECTING: {
+                            const detection = detectToolCall(textBuffer);
+                            
+                            if (!detection.shouldBuffer) {
+                                if (detection.isToolCall) {
+                                    console.log(`LLM: [${sessionId}] Tool call detected, buffering full tool call`);
+                                    streamingState = StreamingState.BUFFERING_TOOL;
+                                } else {
+                                    console.log(`LLM: [${sessionId}] No tool call detected, switching to direct streaming`);
+                                    streamingState = StreamingState.STREAMING;
+                                    // Send buffered text and start streaming
+                                    mainWindow.webContents.send("llm-session-response", sessionId, textBuffer);
+                                    textBuffer = "";
+                                }
                             }
+                            break;
                         }
-                    } else if (isToolCall) {
-                        // Still buffering tool call
-                        textBuffer += text;
-                    } else {
-                        // Direct streaming mode
-                        if (text)
-                            mainWindow.webContents.send(
-                                "llm-session-response",
-                                sessionId,
-                                text
-                            );
-                    }
 
-                    // If we're collecting a tool call, check if it's complete
-                    if (isToolCall && textBuffer.includes("</parameters>")) {
-                        const toolCallCompleteTime = Date.now();
-                        const toolCallDuration = toolCallCompleteTime - initialPromptStartTime;
-                        console.log(`LLM: [${sessionId}] Complete tool call received after ${toolCallDuration}ms`); // Debug: show tool call end
-                        console.log(textBuffer)
-                        const toolMatch = textBuffer.match(/<tool>search_context<\/tool>\s*<parameters>(.*?)<\/parameters>/s);
-                        if (toolMatch) {
-                            try {
-                                const params = JSON.parse(toolMatch[1]);
-                                console.log(`LLM: [${sessionId}] Searching for query: "${params.query}"`); // Debug: show search start
+                        case StreamingState.BUFFERING_TOOL: {
+                            // Check if tool call is complete
+                            if (textBuffer.includes("</parameters>")) {
+                                console.log(`LLM: [${sessionId}] Complete tool call received`);
+                                console.log(textBuffer);
                                 
-                                // Clear states before starting new prompts
-                                textBuffer = "";
-                                isToolCall = false;
-                                toolCallProcessed = true;  // Mark that we've processed a tool call
-                                
-                                const searchStartTime = Date.now();
-                                // Execute search and continue conversation
-                                searchContext(params.query).then(searchResult => {
-                                    const searchEndTime = Date.now();
-                                    const searchDuration = searchEndTime - searchStartTime;
-                                    console.log(`LLM: [${sessionId}] Search completed in ${searchDuration}ms, found ${searchResult.split('\n').length} lines of context`); // Debug: show tool search end
-                                    const followUpPrompt = `Based on the search results:\n${searchResult}\n\nPlease continue helping the user.`;
+                                const parseResult = parseToolCall(textBuffer);
+                                if (parseResult.success) {
+                                    console.log(`LLM: [${sessionId}] Executing search queries`);
                                     
-                                    const followUpStartTime = Date.now();
-                                    console.log(`LLM: [${sessionId}] Starting follow-up prompt at ${new Date().toISOString()}`); // Debug: show follow up start
+                                    streamingState = StreamingState.COMPLETED;
+                                    toolCallProcessed = true;
                                     
-                                    // Stream follow-up response directly
-                                    return completeSessionWithFollowUp(
+                                    // Execute search queries
+                                    executeSearchQueries(parseResult.params!)
+                                        .then(searchResults => {
+                                            console.log(`LLM: [${sessionId}] Search completed`);
+                                            const followUpPrompt = createFollowUpPrompt(searchResults);
+                                            
+                                            return completeSessionWithFollowUp(
+                                                sessionInfo,
+                                                followUpPrompt,
+                                                generationOptions,
+                                                abortController,
+                                                sessionId,
+                                                mainWindow
+                                            );
+                                        })
+                                        .catch(error => {
+                                            console.error(`LLM: [${sessionId}] Search failed:`, error);
+                                            const followUpPrompt = createFollowUpPrompt("", error.message);
+                                            
+                                            return completeSessionWithFollowUp(
+                                                sessionInfo,
+                                                followUpPrompt,
+                                                generationOptions,
+                                                abortController,
+                                                sessionId,
+                                                mainWindow
+                                            );
+                                        });
+                                } else {
+                                    console.error(`LLM: [${sessionId}] Failed to parse tool call:`, parseResult.error);
+                                    streamingState = StreamingState.COMPLETED;
+                                    toolCallProcessed = true;
+                                    
+                                    const followUpPrompt = createFollowUpPrompt("", parseResult.error);
+                                    completeSessionWithFollowUp(
                                         sessionInfo,
                                         followUpPrompt,
                                         generationOptions,
                                         abortController,
                                         sessionId,
                                         mainWindow
-                                    ).then(() => {
-                                        const followUpEndTime = Date.now();
-                                        const followUpDuration = followUpEndTime - followUpStartTime;
-                                        const totalDuration = followUpEndTime - startTime;
-                                        console.log(`LLM: [${sessionId}] Follow-up completed in ${followUpDuration}ms, total session time: ${totalDuration}ms`); // Debug: show follow up end
-                                    });
-                                }).catch(error => {
-                                    const searchErrorTime = Date.now();
-                                    const searchDuration = searchErrorTime - searchStartTime;
-                                    console.error(`LLM: [${sessionId}] Search failed after ${searchDuration}ms:`, error);
-                                    // Stream error follow-up directly
-                                    return completeSessionWithFollowUp(
-                                        sessionInfo,
-                                        "I was unable to search the documents due to an error. Please continue helping the user with your general knowledge.",
-                                        generationOptions,
-                                        abortController,
-                                        sessionId,
-                                        mainWindow
-                                    ).then(() => {
-                                        const errorFollowUpEndTime = Date.now();
-                                        const totalDuration = errorFollowUpEndTime - startTime;
-                                        console.log(`LLM: [${sessionId}] Error follow-up completed, total session time: ${totalDuration}ms`);
-                                    });
-                                });
-                            } catch (error) {
-                                const parseErrorTime = Date.now();
-                                const toolCallDuration = parseErrorTime - initialPromptStartTime;
-                                console.error(`LLM: [${sessionId}] Failed to parse tool call after ${toolCallDuration}ms:`, error);
-
-                                // Reset states and ask LLM to continue
-                                isToolCall = false;
-                                textBuffer = "";
-                                toolCallProcessed = true;  // Mark that we've processed a tool call
-                                return completeSessionWithFollowUp(
-                                    sessionInfo,
-                                    "I encountered an error understanding the search request. Please continue helping the user with your general knowledge.",
-                                    generationOptions,
-                                    abortController,
-                                    sessionId,
-                                    mainWindow
-                                ).then(() => {
-                                    const parseErrorFollowUpEndTime = Date.now();
-                                    const totalDuration = parseErrorFollowUpEndTime - startTime;
-                                    console.log(`LLM: [${sessionId}] Parse error follow-up completed, total session time: ${totalDuration}ms`);
-                                });
+                                    );
+                                }
                             }
-                        } else {
-                            // Invalid tool call format, ask LLM to continue
-                            const invalidFormatTime = Date.now();
-                            const toolCallDuration = invalidFormatTime - initialPromptStartTime;
-                            console.log(`LLM: [${sessionId}] Invalid tool call format after ${toolCallDuration}ms`);
-                            isToolCall = false;
-                            textBuffer = "";
-                            toolCallProcessed = true;  // Mark that we've processed a tool call
-                            return completeSessionWithFollowUp(
-                                sessionInfo,
-                                "I encountered an error with the search format. Please continue helping the user with your general knowledge.",
-                                generationOptions,
-                                abortController,
-                                sessionId,
-                                mainWindow
-                            ).then(() => {
-                                const invalidFormatFollowUpEndTime = Date.now();
-                                const totalDuration = invalidFormatFollowUpEndTime - startTime;
-                                console.log(`LLM: [${sessionId}] Invalid format follow-up completed, total session time: ${totalDuration}ms`);
-                            });
+                            break;
+                        }
+
+                        case StreamingState.STREAMING: {
+                            // Stream text directly to user
+                            if (text) {
+                                mainWindow.webContents.send("llm-session-response", sessionId, text);
+                            }
+                            break;
+                        }
+
+                        case StreamingState.COMPLETED: {
+                            // Do nothing, already handled
+                            break;
                         }
                     }
                 },
@@ -429,12 +469,10 @@ export async function initializeLLM(mainWindow: BrowserWindow) {
                 ...generationOptions,
             }));
 
-            // If no tool call was processed, send completion signal for regular responses
-
+            // Send completion signal for regular responses (non-tool calls)
             if (!toolCallProcessed) {
-                const noToolCallEndTime = Date.now();
-                const totalDuration = noToolCallEndTime - startTime;
-                console.log(`LLM: [${sessionId}] No tool call processed, session completed in ${totalDuration}ms`);
+                const totalDuration = Date.now() - startTime;
+                console.log(`LLM: [${sessionId}] Session completed in ${totalDuration}ms`);
                 mainWindow.webContents.send("llm-session-response", sessionId, "");
                 sessionInfo.abortController = null;
             }
